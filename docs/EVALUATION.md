@@ -97,3 +97,38 @@ $env:MATCH_ENGINE = "semantic"
 First encoding including cold model loading took 8.72 s. Subsequent reports averaged 88.39 ms and median across all reports was 99.31 ms. Ranking is timed separately using in-memory NumPy, excluding API and database overhead. The app-level HTTP test is in [TESTING.md](../TESTING.md).
 
 Combined MRR was 0.8929. Of 131 static alert pairs, 103 were incorrect, giving a 10.34% false-positive rate across negative pairs and a 78.63% incorrect share among alerts. The arrival and reverse replays produced 107 and 106 incorrect pairs respectively, with 28 correct in both. The stronger-candidate filter is local only. At identical weights the unfiltered local baseline had 56 incorrect alerts and 24 correct first results. This fixture offers no evidence that the semantic engine improves alert precision. Its generated shapes and repeated descriptions are unsuitable for real-world accuracy claims. No weights or thresholds were tuned.
+
+## Phase 2 | 28 December 2026
+
+The unmodified f7f65a2 run reproduced 103 incorrect semantic alerts and 56 unfiltered local alerts (20 with the existing local filter). MiniLM and combined Precision@5 were both 0.20 and combined Recall@5 was 1.00. No generator or label changes. Cached MiniLM and CLIP ran offline. From backend in PowerShell run
+
+```powershell
+$env:MATCH_ENGINE = "semantic"
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+$env:OMP_NUM_THREADS = "2"
+foreach ($scenario in "full","no-images","no-descriptions") {
+    .\.venv\Scripts\python.exe evaluate.py --source synthetic --scenario $scenario
+}
+```
+
+Each row uses 28 positive queries for ranking. The four unmatched queries contribute to alert counts. Precision@1 equals hits at one. Precision@5 has a ceiling of 0.20 with one positive per query. FPR divides incorrect pairs by 996 negatives. The paired run uses identical encodings for combined_baseline and combined. Timings are single-run in-memory comparison means in milliseconds per query, excluding inference and database latency.
+
+| Input and method | P@1 | P@5 | R@5 | MRR | First /28 | Correct alerts | Incorrect | FPR | ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| MiniLM | 1.000 | .200 | 1.000 | 1.0000 | 28 | 28 | 132 | 13.25% | 4.64 |
+| CLIP | .214 | .121 | .607 | .3649 | 6 | 17 | 113 | 11.35% | 4.99 |
+| Combined before | .821 | .200 | 1.000 | .8929 | 23 | 28 | 103 | 10.34% | 4.76 |
+| Combined after | .857 | .200 | 1.000 | .9226 | 24 | 28 | 15 | 1.51% | 5.15 |
+| No images before | .821 | .200 | 1.000 | .8929 | 23 | 28 | 60 | 6.02% | 4.60 |
+| No images after | .857 | .200 | 1.000 | .9226 | 24 | 28 | 10 | 1.00% | 3.96 |
+| No descriptions before | .750 | .200 | 1.000 | .8393 | 21 | 28 | 85 | 8.53% | 4.65 |
+| No descriptions after | .821 | .200 | 1.000 | .8929 | 23 | 28 | 40 | 4.02% | 5.13 |
+
+The stress tests strip one field from all 64 records after input validation. Without descriptions, title, category and attributes remain. Normal API submissions still require a description. Arrival replay reduced incorrect pairs from 107 to 23 in file order and 106 to 28 in reverse. All four replays retained 28 correct pairs. Replays count pair decisions when a new report arrives, without retracting earlier alerts.
+
+### Diagnosis
+
+Of 103 false alerts, 95 shared category, 60 shared colour, 42 had identical generic descriptions, 84 had image scores of at least 90 and 70 had text scores of at least 70. These counts overlap. 68 shared a place and 45 were over a week apart. All five wrong first choices had matching locations and lower text similarity than the correct different-location item. For query 41, distractor 61 scored 81 against true report 42 at 79. Both had image score 99. The distractor was found nine days before loss. None of the five errors was a first-place tie. Nine false alerts tied the highest score including unmatched queries. No repeated title, description, date, location and category tuple was present. Brand was absent throughout, so brand changes had no evidence.
+
+The original semantic policy sent every qualifying top-five pair. The date penalty alone left 84 false pairs. Pair-level restrictions excluded 20 chronology conflicts, seven category conflicts and four weak-text pairs, leaving 53. Stronger alternatives suppressed another 38. Of the remaining 15, all shared category and 11 shared location. Alert precision rose from 28/131 to 28/43. Higher precision on this development fixture does not establish real-world accuracy. All positives here have reliable dates and categories. Test on held-out, consented reports with date mistakes, synonyms and real photos before generalizing.

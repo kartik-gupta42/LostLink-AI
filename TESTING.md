@@ -112,3 +112,14 @@ Two fictional accounts submitted three multipart reports through Uvicorn in a se
 Both responses explained the date gap, matching place, matching colour and absent brand. The second also said "Photo comparison unavailable". Neither response included raw embeddings, author ID or the private clue. Independent pgvector and NumPy comparisons matched the API score, reasons and explanation. PostgreSQL contained two 384/512 pairs and one 384/null pair.
 
 With that test server stopped and its isolated schema backed up, the same three synthetic rows were reindexed into local 2048/192 features and back to semantic 384/512. The no-photo row remained without an image vector. Report IDs and every non-feature column were compared before, inside and after the transactions and remained identical. The normal preview serves [live startup evidence](http://localhost:5177/api/health) without exposing the test database.
+
+## Phase 2 regression on Windows
+
+With TEST_MODELS=1, HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1, PGVECTOR=auto and TEST_DATABASE_URL pointing to PostgreSQL 18 with pgvector 1.0.0, run from backend using the project environment
+
+```powershell
+python -m pytest -q test_matching.py test_workflow.py test_tenants.py
+```
+
+The initial run passed 44 tests in 41.05 seconds using disposable test schemas. FastAPI TestClient covered genuine semantic report submissions, ranked retrieval, suppressed notifications, tied results, pgvector and NumPy agreement, missing images, rejection of omitted descriptions, claim safety, duplicate moderation and tenant consent. The evaluator separately checks unavailable descriptions after validation. See [Phase 2 measurements](docs/EVALUATION.md) for the unchanged fixture, arrival replays and ablations.
+After adding the cached-model alert regression, the matching suite alone passed 21 tests in 20.79 seconds, including both replay directions. These runs overlap.

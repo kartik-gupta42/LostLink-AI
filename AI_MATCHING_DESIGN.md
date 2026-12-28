@@ -23,7 +23,7 @@ JSON stores the feature arrays. PostgreSQL uses pgvector cosine distance when in
 
 Different named categories multiply the combined score by 0.65 unless one category is Other. A local photo match with text similarity below 20% cannot exceed 49%. This reduces alerts based on colour alone but can miss genuine matches with different descriptions. These are uncalibrated defaults. The percentage describes similarity, not the probability of ownership.
 
-The UI shows up to ten candidates in descending score order, with report ID breaking ties. It includes component values and explains missing photos, location comparisons and penalties. New reports consider the first five candidates scoring at least 55%. For local features only, suppress an alert if another qualifying candidate has the same available components, a higher total, higher text similarity and equal or better values on every component. The check uses displayed integer scores. Keep ties, different evidence sets and trade-offs. All suggestions remain available in their original rank order. The filter never reads labels, controls claim eligibility or changes semantic mode. See the evaluation guide for the risk of missed alerts.
+The UI shows up to ten candidates in descending score order, with report ID breaking ties. It includes component values and explains missing photos, location comparisons and penalties. New reports consider the first five candidates scoring at least 55%. For local features only, suppress an alert if another qualifying candidate has the same available components, a higher total, higher text similarity and equal or better values on every component. The check uses displayed integer scores. Keep ties, different evidence sets and trade-offs. All suggestions remain available in their original rank order. The filter never reads item labels or controls claim eligibility. See the evaluation guide for the risk of missed alerts.
 
 ## Evaluation
 
@@ -45,4 +45,12 @@ On 28 December 2026 the Windows API loaded both models from the local cache with
 
 Revision 003 stores embeddings in reports.features as JSON. PostgreSQL casts each compatible pair to vector for cosine comparison. No fixed vector columns needed resizing. Semantic text vectors have 384 values and CLIP image vectors have 512. A missing image leaves the image field null. Reindexing is ordered by report ID and updates derived features only in a single transaction. Stop concurrent writes before switching because locking existing rows does not prevent new inserts.
 
-Scores retain the 40/35/15/10 weights. Component values are rounded for display after scoring. The local-only weaker-alert filter does not apply to semantic results. See the [measured comparison](docs/EVALUATION.md) before interpreting the alert threshold.
+Scores retain the 40/35/15/10 weights. Component values are rounded for display after scoring. Local and semantic alerts have different evidence requirements. See the [measured comparison](docs/EVALUATION.md) before interpreting the alert threshold.
+
+## Semantic matching, phase 2
+
+For opposite kinds, compare actual event days regardless of submission order. Discovery more than one day before loss multiplies similarity by 0.85. This uses the existing attribute penalty scale and allows a day for uncertainty. A conflict of this kind, two different specific categories, or displayed text similarity below 55 sets manual_review_only and explains why. The top ten remain browsable under the existing access rules. No automatic alert is sent for these pairs. Same-kind duplicate checks skip these rules.
+
+Among the remaining top five scoring at least 55, another eligible candidate with the same available signals suppresses a notification only if it has strictly higher total and text scores and at least equal date similarity. Matching location or similar imagery alone cannot override that rule. Equal scores and different photo availability prevent suppression by this comparison. The flag describes pair-level restrictions only. A false flag does not guarantee delivery.
+
+Incorrect dates, inconsistent category names and paraphrases with low text scores may suppress genuine alerts. A different item with better text and date scores can suppress a visually stronger candidate. Review the ranked list when evidence is ambiguous. These rules do not change the ownership workflow, embeddings, permissions, database or model weights. No reindex is required.
