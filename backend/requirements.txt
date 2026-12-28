@@ -1,0 +1,17 @@
+fastapi>=0.115,<1
+uvicorn[standard]
+SQLAlchemy>=2.0,<2.1
+alembic>=1.14,<2
+psycopg2-binary
+pgvector
+pydantic>=2.9,<3
+PyJWT>=2.10,<3
+argon2-cffi
+python-multipart
+python-dotenv
+opencv-python-headless
+numpy
+Pillow
+scikit-learn
+pytest
+httpx

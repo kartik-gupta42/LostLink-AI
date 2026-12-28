@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.venv/
+.deps/
+.local/
+__pycache__/
+.pytest_cache/
+*.db
+*.log
+*.pyc
+*.pem
+*.bundle
+*.zip
