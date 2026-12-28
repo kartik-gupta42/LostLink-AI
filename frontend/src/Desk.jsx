@@ -115,8 +115,13 @@ export function Desk({ claims, analytics, refresh }) {
               </p>
             ))}
           </div>
-          <div className="panel">
+          <div className="panel category-chart">
             <h3>Reports by category</h3>
+            <ul className="sr-only">
+              {analytics.categories.map(({ category, reports }) => (
+                <li key={category}>{category}: {reports}</li>
+              ))}
+            </ul>
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={analytics.categories}>
                 <XAxis dataKey="category" />

@@ -161,7 +161,7 @@ function Home() {
   if (!data)
     return (
       <div className="empty">
-        {err || "Opening LostLink…"}
+        <p role={err ? "alert" : "status"}>{err || "Opening LostLink..."}</p>
         {err && <button onClick={refresh}>Retry</button>}
       </div>
     );

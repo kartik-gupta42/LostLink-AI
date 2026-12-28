@@ -31,7 +31,7 @@ export function Lookup() {
   return record ? (
     <History record={record} />
   ) : (
-    <p>{error || "Checking custody…"}</p>
+    <p role={error ? "alert" : "status"}>{error || "Checking custody…"}</p>
   );
 }
 

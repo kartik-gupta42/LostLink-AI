@@ -835,3 +835,9 @@ aside :focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+/* Keep the chart tooltip inside its panel during viewport changes. */
+.category-chart {
+  overflow-x: clip;
+  min-width: 0;
+}

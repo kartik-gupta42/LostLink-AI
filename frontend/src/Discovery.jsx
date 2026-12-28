@@ -179,13 +179,14 @@ export function Pager({ page, change, more }) {
 }
 
 export function PublicSearch() {
-  const [rows, R] = useState([]),
+  const [rows, R] = useState(null),
     [filters, F] = useState({}),
     [page, P] = useState(0),
     [error, E] = useState("");
   useEffect(() => {
     let active = true;
     E("");
+    R(null);
     api
       .get("/public", { params: { ...filters, offset: page * 24, limit: 25 } })
       .then((r) => active && R(r.data))
@@ -194,7 +195,7 @@ export function PublicSearch() {
       active = false;
     };
   }, [filters, page]);
-  const visible = rows.slice(0, 24);
+  const visible = rows?.slice(0, 24) || [];
   return (
     <main className="work">
       <div className="row">
@@ -227,8 +228,9 @@ export function PublicSearch() {
           </section>
         ))}
       </div>
-      {!visible.length && <p>No public listings found.</p>}
-      <Pager page={page} change={P} more={rows.length > 24} />
+      {!error && !rows && <p role="status">Loading public listings…</p>}
+      {!error && rows?.length === 0 && <p role="status">No public listings found.</p>}
+      <Pager page={page} change={P} more={rows?.length > 24} />
     </main>
   );
 }
