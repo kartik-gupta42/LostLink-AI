@@ -1,0 +1,77 @@
+# Windows setup
+
+Use PowerShell, Python 3.12, Node.js 22.12 or later, npm and PostgreSQL 18. Keep the API and UI on loopback. Run commands from the repository root unless indicated.
+
+## 1. Database
+
+In pgAdmin or psql, connect as a local database administrator. Create a dedicated role and an empty database. In psql use the password prompt.
+
+```sql
+CREATE ROLE lostlink LOGIN;
+\password lostlink
+CREATE DATABASE lostlink OWNER lostlink;
+\connect lostlink
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
+The last statement is optional. It requires pgvector installed for the server version. If unavailable, skip it. NumPy scoring works automatically. Set PGVECTOR=off to force it.
+
+## 2. Install and configure
+
+```powershell
+Set-Location backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
+Set-Location ..\frontend
+npm.cmd install
+Set-Location ..
+```
+
+In backend/.env set JWT_SECRET to the generated value. Set DATABASE_URL to postgresql+psycopg2://lostlink:PASSWORD@127.0.0.1:5432/lostlink with a URL-encoded password or use a local PostgreSQL password file. Avoid synced locations for real secrets. Existing process environment variables take priority.
+
+## 3. Start
+
+In two separate PowerShell terminals from the root run the following commands, one per terminal.
+
+```powershell
+.\scripts\start-api.ps1
+.\scripts\start-ui.ps1
+```
+
+The API script migrates to head. The UI script builds and serves a preview. For hot reload use npm.cmd run dev from frontend instead. Check [health](http://localhost:5177/api/health) and open [LostLink](http://localhost:5177). Stop each foreground process with Ctrl+C.
+
+## 4. Assign a reviewer
+
+Register a third account separately from the owner and finder. From backend run the following, replacing the example address with the registered reviewer's email. Refresh the page afterward.
+
+```powershell
+.\.venv\Scripts\python.exe promote.py reviewer@example.test
+```
+
+The initial preview created during development used a separate temporary database on port 55483, cached packages and a process-only JWT secret. To promote a registered reviewer in that running preview only, run these commands from the project root.
+
+```powershell
+$env:PYTHONPATH = "$pwd\backend\.deps"
+$env:DATABASE_URL = "postgresql+psycopg2://lostlink:$(Get-Content .local/pw)@127.0.0.1:55483/lostlink"
+python backend/promote.py reviewer@example.test
+Remove-Item Env:DATABASE_URL, Env:PYTHONPATH
+```
+
+This temporary instance is separate from the normal setup. Use synthetic data. Do not commit or copy .local, backend/.deps or node_modules. Use a fresh checkout for a normal installation.
+
+## 5. Optional semantic engine
+
+Stop API writes. From backend install requirements-ai.txt in the virtual environment. Set MATCH_ENGINE=semantic in .env, then run the following commands. First use fetches open model weights and needs network access and sufficient disk space.
+
+```powershell
+.\.venv\Scripts\python.exe -c "from matching import models; models()"
+.\.venv\Scripts\python.exe reindex.py
+```
+
+Restart the API. To revert, set MATCH_ENGINE=local and repeat reindexing. Reindexing uses a single transaction. Back up important records first.
+
+## Git history
+
+If you received LostLink-AI.bundle, clone it into a fresh sibling folder with git clone .\LostLink-AI.bundle ..\LostLink-review. In the new clone set the origin URL to https://github.com/kartik-gupta42/LostLink-AI.git and fetch origin. Inspect both histories before integrating. Never force-push over existing work.
