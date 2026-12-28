@@ -17,6 +17,10 @@ import { Places } from "./Organizations";
 import { Voice } from "./Discovery";
 export function CampusMap({ items = [], pick, initial }) {
   const ref = useRef();
+  const activeMarker = useRef();
+  useEffect(() => {
+    if (pick && !initial) activeMarker.current?.remove();
+  }, [initial, pick]);
   useEffect(() => {
     const pins = items.filter((i) => i.lat != null);
     const map = L.map(ref.current).setView([0, 0], 2);
@@ -47,21 +51,31 @@ export function CampusMap({ items = [], pick, initial }) {
       );
     let marker;
     if (initial) {
-      marker = dot(initial);
+      marker = activeMarker.current = dot(initial);
       map.setView(initial, 16);
     }
-    if (pick)
+    const container = map.getContainer();
+    function chooseCentre(event) {
+      if (event.key === "Enter" && event.target === container) {
+        event.preventDefault();
+        map.fire("click", { latlng: map.getCenter() });
+      }
+    }
+    if (pick) {
+      container.addEventListener("keydown", chooseCentre);
       map.on("click", (e) => {
         marker?.remove();
-        marker = dot(e.latlng);
+        marker = activeMarker.current = dot(e.latlng);
         pick({
           lat: +e.latlng.lat.toFixed(3),
           lng: +e.latlng.wrap().lng.toFixed(3),
         });
       });
+    }
     const observer = new ResizeObserver(() => map.invalidateSize());
     observer.observe(ref.current);
     return () => {
+      container.removeEventListener("keydown", chooseCentre);
       observer.disconnect();
       map.remove();
     };
@@ -71,6 +85,7 @@ export function CampusMap({ items = [], pick, initial }) {
       ref={ref}
       className="map"
       role="region"
+      aria-describedby={pick ? "picker-instructions" : undefined}
       aria-label={pick ? "Approximate location picker" : "Report locations"}
     />
   );
@@ -231,18 +246,28 @@ export function NewReport({ close, refresh, original, places, org }) {
         </label>
         <details>
           <summary>Drop an optional map pin {pin ? "✓" : ""}</summary>
-          <CampusMap
-            key={pin ? "with-pin" : "no-pin"}
-            initial={pin}
-            pick={setPin}
-          />
+          <p id="picker-instructions">
+            Focus the map, pan with arrow keys, zoom with + or - and press Enter
+            to place a pin at the centre.
+          </p>
+          <CampusMap initial={pin} pick={setPin} />
           <p role="status">
             {pin
               ? "Approximate pin: " + pin.lat + ", " + pin.lng
               : "Use the location field above to skip the map."}
           </p>
           {pin && (
-            <button type="button" className="soft" onClick={() => setPin(null)}>
+            <button
+              type="button"
+              className="soft"
+              onClick={(event) => {
+                const picker = event.currentTarget
+                  .closest("details")
+                  .querySelector(".map");
+                setPin(null);
+                picker.focus();
+              }}
+            >
               Remove pin
             </button>
           )}

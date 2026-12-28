@@ -173,7 +173,13 @@ export function Entry({ onAuth }) {
 export function Modal({ title, close, children }) {
   const ref = useRef();
   useEffect(() => {
-    ref.current.showModal();
+    const opener = document.activeElement;
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (opener?.isConnected) opener.focus();
+    };
   }, []);
   return (
     <dialog aria-label={title} ref={ref} onCancel={close}>
