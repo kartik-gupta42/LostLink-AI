@@ -291,3 +291,19 @@ def test_pretrained_alert_regression(tmp_path, monkeypatch):
         replay = arrival_replay(order)
         assert replay["filtered"]["incorrect"] < replay["baseline"]["incorrect"]
         assert replay["filtered"]["correct"] == 28
+
+
+def test_validation_manifest(tmp_path):
+    from validation_fixture import generate
+    from collections import Counter
+
+    path = generate(tmp_path)
+    rows = load_samples(path)
+    assert len(rows) == 36
+    assert sum(bool(r.photo) for r in rows) == 30
+    assert Counter(Counter(r.item for r in rows).values()) == {2: 14, 1: 8}
+    assert all(len({r.kind for r in rows if r.item == label}) == count
+               for label, count in Counter(r.item for r in rows).items())
+    assert evaluate(rows)["queries_with_match"] == 14
+    original = path.read_bytes()
+    assert generate(tmp_path).read_bytes() == original
