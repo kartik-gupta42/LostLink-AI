@@ -1,0 +1,107 @@
+from datetime import date
+from types import SimpleNamespace
+import json
+
+import cv2
+import numpy as np
+import pytest
+from fastapi import HTTPException
+
+from evaluate import evaluate, load_samples
+from matching import ALERT_THRESHOLD, compare, encode, normalized
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    monkeypatch.setenv("MATCH_ENGINE", "local")
+
+
+def example(**changes):
+    values = dict(id=1, author="a", item="one", kind="lost", title="Black wallet",
+                  category="Wallets", description="Small leather wallet", location="Main Library",
+                  day=date(2026, 1, 1), lat=None, lng=None, photo=None)
+    values.update(changes)
+    report = SimpleNamespace(**values)
+    report.features = encode(report)
+    return report
+
+
+def scene(vertical=True):
+    image = np.zeros((128, 128, 3), np.uint8)
+    image[32:96, 48:80] = 255
+    return cv2.imencode(".png", image if vertical else image.transpose(1, 0, 2))[1].tobytes()
+
+
+def test_shared_color_does_not_trigger_alert():
+    left = example(photo=scene())
+    right = example(title="USB drive", description="Metal storage stick", category="Other", photo=scene())
+    result = compare(None, left, right, False)
+    assert result["reasons"]["image"] == 100
+    assert result["score"] < ALERT_THRESHOLD
+    assert any("text overlap" in note for note in result["explanation"])
+
+
+def test_object_layout_and_legacy_features():
+    left, right = example(photo=scene()), example(photo=scene(False))
+    result = compare(None, left, right, False)
+    assert result["reasons"]["image"] < 100
+    left.features.pop("edges")
+    assert compare(None, left, right, False)["reasons"]["image"] == 100
+
+
+def test_places_and_categories():
+    original = example()
+    same = example(location="MAIN   Library!")
+    different = example(category="Bags")
+    assert compare(None, original, same, False)["score"] == 100
+    assert compare(None, original, different, False)["score"] < 80
+    a, b = example(lat=0, lng=179.999), example(lat=0, lng=-179.999)
+    assert 60 <= compare(None, a, b, False)["reasons"]["location"] <= 70
+
+
+@pytest.mark.parametrize("bad", [[0, 0], [1, float("nan")], [[1]], [float("inf")]])
+def test_reject_invalid_embeddings(bad):
+    with pytest.raises(ValueError):
+        normalized(bad)
+
+
+def test_missing_model_never_silently_falls_back(monkeypatch):
+    def unavailable():
+        raise OSError("missing weights")
+    monkeypatch.setattr("matching.models", unavailable)
+    monkeypatch.setenv("MATCH_ENGINE", "semantic")
+    with pytest.raises(HTTPException) as error:
+        example()
+    assert error.value.status_code == 503
+
+
+def test_mixed_versions_need_reindex():
+    left, right = example(), example()
+    right.features["mode"] = "semantic"
+    with pytest.raises(HTTPException) as error:
+        compare(None, left, right, False)
+    assert error.value.status_code == 409
+
+
+def test_evaluation_denominators_and_ties():
+    rows = [example(), example(id=2, author="b", kind="found", item="two"),
+            example(id=3, author="c", kind="found"), example(id=4, item="missing")]
+    metrics = evaluate(rows)
+    assert metrics["queries_with_match"] == 1 and metrics["queries"] == 2
+    assert metrics["hit_at_1"] == 0 and metrics["hit_at_5"] == 1
+    assert metrics["mean_reciprocal_rank"] == 0.5
+    assert metrics["false_alert_share"] == 0.75
+    with pytest.raises(ValueError, match="eligible"):
+        evaluate([example(), example(id=2, kind="found")])
+
+
+def test_evaluation_input(tmp_path):
+    path = tmp_path / "labeled.jsonl"
+    row = vars(example()).copy()
+    del row["features"], row["photo"]
+    row["day"] = row["day"].isoformat()
+    path.write_text(json.dumps(row) + "\n" + json.dumps(dict(row, id=2, author="b", kind="found")))
+    assert evaluate(load_samples(path))["queries"] == 1
+    path.write_text(json.dumps(dict(row, image="../private.jpg")))
+    with pytest.raises(ValueError, match="inside"):
+        load_samples(path)

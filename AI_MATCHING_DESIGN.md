@@ -1,18 +1,30 @@
 # Matching design
 
-Only open opposite-type reports by different users qualify. The score is a weighted average of available factors, rounded to a percentage. It is a ranking heuristic, not an ownership probability.
+An open report can match an open report of the opposite kind from a different account. Only the report author can request its ranked list. Private evidence, verification notes and contact details never enter the embeddings.
 
-| Factor | Weight | Computation |
+| Signal | Weight | Computation |
 |---|---:|---|
-| Text | 40 | Cosine similarity of title, category and description |
-| Image | 35 | Cosine similarity when both photos exist |
-| Location | 15 | exp(−approximate metres / 500) for paired coordinates, otherwise exact case-insensitive place match |
+| Text | 40 | Cosine similarity of title, category and public description |
+| Image | 35 | Image similarity when both reports have a photo |
+| Location | 15 | exp(−metres / 500) for two pins, otherwise equality of normalized place names |
 | Date | 10 | exp(−absolute day gap / 7) |
 
-Missing photos remove the image weight from the denominator. Negative cosine values clamp to zero. The UI shows the best ten candidates and the component values. A new report triggers notices for up to five pairs scoring 55 or higher. These weights and threshold are initial design choices.
+The algorithm divides the weighted sum by the available weights. It clips negative cosine similarities to zero. Missing images remove the entire image weight. Place names ignore case, punctuation and repeated whitespace. Distance uses a campus-scale approximation.
 
-Local mode uses normalized hashed character n-grams and OpenCV HSV histograms. Similar colors can produce false matches. Semantic mode uses Sentence Transformers all-MiniLM-L6-v2 for language and clip-ViT-B-32 for photos. Model initialization is lazy. Missing models produce an explicit error. Switching modes requires reindexing.
+## Engines
 
-Embeddings live in JSON so both modes share a schema. If the vector extension exists, PostgreSQL computes cosine distance through vector casts. Otherwise NumPy takes dot products of normalized vectors. No approximate index is used.
+Local mode uses normalized character n-grams and OpenCV HSV histograms. When both photos have enough edges, image similarity combines 65% colour and 35% spatial edge density in an 8 by 8 grid. Old records without edge features continue using colour. Reindex to add the new feature to older photos.
 
-For evaluation, obtain consent for a labeled set of paired reports and distractors. Split by physical item, hold out a test set, measure recall at 1 and 5, reciprocal rank and false alert rate, and compare with text-only ranking. No accuracy claim is made here.
+Semantic mode uses Sentence Transformers all-MiniLM-L6-v2 for language and clip-ViT-B-32 for photos. Only explicit setup can fetch weights. Normal requests load from the local cache. Unavailable models produce HTTP 503. Mixed engines or incompatible vector dimensions require reindexing.
+
+JSON stores the feature arrays. PostgreSQL uses pgvector cosine distance when installed. Otherwise NumPy computes cosine similarity. The small edge descriptors always use NumPy. There is no approximate index.
+
+## Ranking and notifications
+
+Different named categories multiply the combined score by 0.65 unless one category is Other. A local photo match with text similarity below 20% cannot exceed 49%. This reduces alerts based on colour alone but can miss genuine matches with different descriptions. These are uncalibrated defaults. The percentage describes similarity, not the probability of ownership.
+
+The UI shows up to ten candidates in descending score order, with report ID breaking ties. It includes component values and explains missing photos, location comparisons and penalties. New reports trigger notices for up to five candidates scoring at least 55%.
+
+## Evaluation
+
+See [the evaluation guide](docs/EVALUATION.md) for the input schema, text-only baseline and metric definitions. No real-world accuracy estimate has been established.

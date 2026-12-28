@@ -21,3 +21,12 @@ it("explains validation failures", () =>
       },
     }),
   ).toContain("name"));
+it("counts only active campus and personal reports", async () => {
+  const { overview } = await import("./api");
+  expect(overview([a, b, { ...b, status: "open" }])).toEqual({
+    lost: 1,
+    found: 1,
+    mine: 1,
+  });
+  expect(overview([])).toEqual({ lost: 0, found: 0, mine: 0 });
+});

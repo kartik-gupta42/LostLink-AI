@@ -13,6 +13,7 @@ from sqlalchemy.orm import sessionmaker
 os.environ.update(JWT_SECRET=secrets.token_hex(32), DATABASE_URL="sqlite://",
                   MATCH_ENGINE="local", WEB_URL="http://localhost:5177")
 from main import app
+from access import AccessBase
 from db import database
 from schema_v1 import Base, User
 
@@ -32,6 +33,7 @@ def isolated(tmp_path):
         engine = create_engine(f"sqlite:///{tmp_path}/test.db")
     factory = sessionmaker(engine, expire_on_commit=False)
     Base.metadata.create_all(engine, checkfirst=False)
+    AccessBase.metadata.create_all(engine, checkfirst=False)
 
     def override():
         with factory() as session:
@@ -169,7 +171,7 @@ def test_location_ranking_and_fallback(monkeypatch):
     assert owner.get(url).json() == rows
 
 
-@pytest.mark.skipif(os.getenv("TEST_MODELS") != "1", reason="Optional model download")
+@pytest.mark.skipif(os.getenv("TEST_MODELS") != "1", reason="Requires cached model weights")
 def test_semantic_models(monkeypatch):
     monkeypatch.setenv("MATCH_ENGINE", "semantic")
     owner, finder = account("owner"), account("finder")
@@ -177,3 +179,60 @@ def test_semantic_models(monkeypatch):
     report(finder, "found")
     row = owner.get(f"/api/reports/{lost}/matches").json()[0]
     assert row["engine"] == "semantic" and row["reasons"]["image"] == 100
+
+
+def test_report_edits_and_withdrawal():
+    owner, other = account("owner"), account("other")
+    rid = report(owner, "lost")
+    report(other, "found")
+    url = f"/api/reports/{rid}"
+    assert other.get(url+"/edit").status_code == 404
+    original = owner.get(url+"/edit").json()
+    data = {k:original[k] for k in ("title", "category", "location", "description", "secret", "day", "kind")}
+    assert data["secret"] == "Gold ring inside"
+    assert owner.get(url+"/matches").json()[0]["score"] == 100
+    data.update(title="White earbuds", category="Electronics", description="Blue charging case")
+    form = {"details":json.dumps(data), "remove_photo":"true"}
+    assert other.put(url, data=form).status_code == 404
+    result = owner.put(url, data=form).json()
+    assert result["title"] == data["title"] and "secret" not in result and result["photo"] is None
+    assert owner.get(url+"/matches").json()[0]["score"] < 100
+    assert other.post(url+"/withdraw").status_code == 404
+    assert owner.post(url+"/withdraw").json()["status"] == "withdrawn"
+    assert owner.put(url, data=form).status_code == 409
+    assert owner.get(url+"/matches").status_code == 404
+    assert not any(r["id"] == rid for r in other.get("/api/reports").json())
+
+
+def test_pending_claim_protects_both_reports():
+    owner, finder = account("owner"), account("finder")
+    lost, found = report(owner, "lost"), report(finder, "found")
+    proof = dict(found=found, lost=lost, evidence="Gold ring inside")
+    assert owner.post("/api/claims", json=proof).status_code == 201
+    for client, rid in [(owner,lost),(finder,found)]:
+        assert client.get(f"/api/reports/{rid}/edit").status_code == 409
+        assert client.post(f"/api/reports/{rid}/withdraw").status_code == 409
+
+
+def test_profile_and_session_revocation():
+    first = account("student")
+    second = TestClient(app, headers={"X-LostLink":"1"})
+    credentials = dict(email="student@campus.test", password=password)
+    assert second.post("/api/login", json=credentials).status_code == 200
+    assert first.patch("/api/me", json={"name":"New Name", "admin":True}).status_code == 422
+    assert first.patch("/api/me", json={"name":"New Name"}).json()["name"] == "New Name"
+    old = first.cookies.get("session")
+    assert first.post("/api/logout").status_code == 200
+    assert first.get("/api/me", headers={"Cookie":"session="+old}).status_code == 401
+    assert second.get("/api/me").json()["name"] == "New Name"
+    assert first.post("/api/login", json=credentials).status_code == 200
+    new = secrets.token_urlsafe(20)
+    assert first.post("/api/me/password", json=dict(current=new, password=new)).status_code == 403
+    assert first.post("/api/me/password", json=dict(current=password, password=new)).status_code == 200
+    assert second.get("/api/me").status_code == 401
+    assert first.get("/api/me").status_code == 200
+    assert second.post("/api/login", json=credentials).status_code == 401
+    credentials["password"] = new
+    assert second.post("/api/login", json=credentials).status_code == 200
+    assert first.post("/api/me/sign-out-all").status_code == 200
+    assert all(c.get("/api/me").status_code == 401 for c in (first,second))

@@ -63,14 +63,9 @@ This temporary instance is separate from the normal setup. Use synthetic data. D
 
 ## 5. Optional semantic engine
 
-Stop API writes. From backend install requirements-ai.txt in the virtual environment. Set MATCH_ENGINE=semantic in .env, then run the following commands. First use fetches open model weights and needs network access and sufficient disk space.
+From the project root run .\scripts\setup-models.ps1 to install AI dependencies in the backend virtual environment, download the models and check both encoders and the semantic API. The first run needs internet access and disk space. Use .\scripts\setup-models.ps1 -Offline to repeat the checks from cache. The script leaves the active engine and report data unchanged.
 
-```powershell
-.\.venv\Scripts\python.exe -c "from matching import models; models()"
-.\.venv\Scripts\python.exe reindex.py
-```
-
-Restart the API. To revert, set MATCH_ENGINE=local and repeat reindexing. Reindexing uses a single transaction. Back up important records first.
+After successful checks, stop API writes and back up important records. Set MATCH_ENGINE=semantic in backend/.env. From backend run .\.venv\Scripts\python.exe reindex.py and restart the API only if it succeeds. To revert, set MATCH_ENGINE=local and repeat reindexing. Reindexing uses a single transaction. If it fails, restore the prior setting before starting the API.
 
 ## Git history
 

@@ -485,3 +485,252 @@ dialog::backdrop {
     flex-wrap: wrap;
   }
 }
+
+:root {
+  --surface: white;
+  --heading: #102643;
+  --subtle: #53667b;
+  --tint: #edf7f6;
+  --accent: #08766d;
+}
+.theme-toggle {
+  padding: 12px;
+}
+.totals,
+.skeleton {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.totals > * {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 12px;
+  text-align: left;
+  border-radius: 15px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--subtle);
+}
+.totals b {
+  margin-left: auto;
+  font-size: 1.6rem;
+  color: var(--heading);
+  letter-spacing: -0.03em;
+}
+.totals svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.totals button:first-child svg {
+  color: #d68437;
+}
+.totals [aria-pressed="true"],
+.totals > *:hover {
+  border-color: var(--accent);
+  background: var(--tint);
+  filter: none;
+}
+.skeleton > div {
+  background: var(--surface);
+  padding: 18px;
+  border-radius: 18px;
+}
+.skeleton i {
+  display: block;
+  height: 14px;
+  margin: 12px 0;
+  border-radius: 8px;
+  background: var(--line);
+}
+.skeleton i:first-child {
+  height: 160px;
+}
+.skeleton i:last-child {
+  width: 60%;
+}
+.match-breakdown .row {
+  display: grid;
+  grid-template-columns: 65px 1fr 36px;
+}
+.match-breakdown progress {
+  width: 100%;
+}
+:focus-visible {
+  outline: 3px solid #19ac9b;
+  outline-offset: 3px;
+}
+form[aria-busy="true"] button {
+  cursor: wait;
+  opacity: 0.65;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes appear {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+  }
+  @keyframes pulse {
+    to {
+      opacity: 0.4;
+    }
+  }
+  .card,
+  dialog[open],
+  .entry article > div {
+    animation: appear 0.22s ease-out;
+  }
+  .skeleton i {
+    animation: pulse 0.9s ease-in-out infinite alternate;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #132b43;
+  --line: #304a60;
+  --heading: #eff7ff;
+  --subtle: #b7c8d9;
+  --accent: #68e6ce;
+  --tint: #133d44;
+  background: #091b2d;
+  color: var(--heading);
+}
+[data-theme="dark"]
+  :is(.entry, dialog, .panel, .card, .empty, .search, input, textarea, select) {
+  background: var(--surface);
+  color: var(--heading);
+  border-color: var(--line);
+}
+[data-theme="dark"] :is(.search, input, textarea, select, .tabs) {
+  background: #0d2033;
+}
+[data-theme="dark"] :is(input, textarea)::placeholder {
+  color: #a4b6c5;
+}
+[data-theme="dark"] p {
+  color: var(--subtle);
+}
+[data-theme="dark"] :is(strong, small, summary, .plain, .work a) {
+  color: var(--accent);
+}
+[data-theme="dark"] :is(button.soft, .score, .tabs button.chosen) {
+  background: var(--tint);
+  color: var(--accent);
+}
+[data-theme="dark"] .tabs button:not(.chosen) {
+  color: var(--subtle);
+}
+[data-theme="dark"] .totals a {
+  color: var(--subtle);
+}
+[data-theme="dark"] .cover {
+  background: linear-gradient(125deg, #204659, #1a344a);
+  color: #75b5bc;
+}
+[data-theme="dark"] .recharts-cartesian-axis-tick-value {
+  fill: var(--subtle);
+}
+[data-theme="dark"] .recharts-default-tooltip {
+  background: var(--surface) !important;
+}
+[data-theme="dark"] [role="alert"] {
+  background: #482735;
+  color: #ffc7bc;
+}
+@media (max-width: 1100px) {
+  .totals > * {
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 6px;
+    justify-content: center;
+    text-align: center;
+  }
+  .totals b {
+    margin: 0;
+  }
+  .totals a svg:last-child {
+    display: none;
+  }
+}
+@media (max-width: 850px) {
+  .shell aside {
+    padding: 14px;
+    position: static;
+  }
+  .shell nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    background: var(--ink);
+    z-index: 1000;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+  }
+  .shell nav a {
+    position: relative;
+    flex-direction: column;
+    font-size: 11px;
+    gap: 5px;
+    padding: 9px 0;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
+  }
+  .shell nav small {
+    position: absolute;
+    top: 0;
+    right: 10%;
+    padding: 2px;
+    letter-spacing: 0;
+  }
+  .shell footer {
+    top: 14px;
+  }
+  .work {
+    padding-bottom: calc(110px + env(safe-area-inset-bottom));
+  }
+  .totals,
+  .skeleton {
+    gap: 8px;
+  }
+  .totals span {
+    font-size: 13px;
+  }
+  .totals b {
+    font-size: 20px;
+  }
+  .skeleton {
+    grid-template-columns: 1fr;
+  }
+  .skeleton > div:last-child {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .shell nav a {
+    font-size: 10px;
+  }
+  .work header > div.line {
+    width: 100%;
+  }
+  .work header > div.line button:last-child {
+    flex: 1;
+  }
+  .totals span {
+    font-size: 12px;
+  }
+  dialog {
+    padding: 18px;
+  }
+}

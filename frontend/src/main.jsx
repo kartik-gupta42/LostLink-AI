@@ -16,12 +16,20 @@ import {
   Bell,
   ShieldCheck,
   LogOut,
+  Settings,
   Plus,
   RefreshCw,
 } from "lucide-react";
+import Profile from "./Profile";
 import { Entry, Brand } from "./common";
 import Reports, { NewReport } from "./Reports";
-import { Desk, Passports } from "./Desk";
+import { ThemeButton, Loading } from "./Overview";
+const Desk = React.lazy(() =>
+  import("./Desk").then((m) => ({ default: m.Desk })),
+);
+const Passports = React.lazy(() =>
+  import("./Desk").then((m) => ({ default: m.Passports })),
+);
 import { api, message } from "./api";
 import "./style.css";
 
@@ -30,6 +38,7 @@ function Home() {
     [data, D] = useState(null),
     [err, E] = useState(""),
     [adding, A] = useState(false);
+  const [settings, setSettings] = useState(false);
   const { pathname } = useLocation();
   const seq = useRef(0);
   const refresh = useCallback(async () => {
@@ -58,6 +67,7 @@ function Home() {
         D(null);
         E("");
         A(false);
+        setSettings(false);
       } else E(message(e));
     }
   }, []);
@@ -74,6 +84,12 @@ function Home() {
           refresh();
         }}
       />
+    );
+  if (!data && !err)
+    return (
+      <div className="work">
+        <Loading />
+      </div>
     );
   if (!data)
     return (
@@ -112,7 +128,7 @@ function Home() {
           {nav.map(([to, name, Icon]) => (
             <NavLink key={to} to={to}>
               <Icon size={19} />
-              {name}
+              <span>{name}</span>
               {to === "/inbox" && unread > 0 && <small>{unread}</small>}
             </NavLink>
           ))}
@@ -133,6 +149,15 @@ function Home() {
             <h2>{active[1]}</h2>
           </div>
           <div className="line">
+            <button
+              className="soft"
+              aria-label="Account settings"
+              title="Account settings"
+              onClick={() => setSettings(true)}
+            >
+              <Settings size={17} />
+            </button>
+            <ThemeButton />
             <button className="soft" aria-label="Refresh" onClick={refresh}>
               <RefreshCw size={17} />
             </button>
@@ -191,6 +216,13 @@ function Home() {
             ))}
           </>
         )}
+        {settings && (
+          <Profile
+            user={user}
+            refresh={refresh}
+            close={() => setSettings(false)}
+          />
+        )}
         {adding && <NewReport close={() => A(false)} refresh={refresh} />}
       </main>
     </div>
@@ -200,7 +232,14 @@ createRoot(document.getElementById("root")).render(
   <BrowserRouter>
     <Routes>
       <Route path="/return/:token" element={<Entry />} />
-      <Route path="*" element={<Home />} />
+      <Route
+        path="*"
+        element={
+          <React.Suspense fallback={<Loading />}>
+            <Home />
+          </React.Suspense>
+        }
+      />
     </Routes>
   </BrowserRouter>,
 );

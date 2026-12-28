@@ -20,3 +20,12 @@ export function visible(items, query, kind, mine) {
         .includes(query.trim().toLowerCase()),
   );
 }
+export function overview(items) {
+  const counts = { lost: 0, found: 0, mine: 0 };
+  for (const item of items) {
+    if (item.status !== "open") continue;
+    if (item.mine) counts.mine++;
+    counts[item.kind]++;
+  }
+  return counts;
+}

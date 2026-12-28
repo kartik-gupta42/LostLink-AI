@@ -10,9 +10,10 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { api, message, visible } from "./api";
+import { Overview, Loading } from "./Overview";
 import { Submit, Modal } from "./common";
 
-function CampusMap({ items = [], pick }) {
+function CampusMap({ items = [], pick, initial }) {
   const ref = useRef();
   useEffect(() => {
     const pins = items.filter((i) => i.lat != null);
@@ -38,6 +39,10 @@ function CampusMap({ items = [], pick }) {
         { maxZoom: 17, padding: [25, 25] },
       );
     let marker;
+    if (initial) {
+      marker = dot(initial);
+      map.setView(initial, 16);
+    }
     if (pick)
       map.on("click", (e) => {
         marker?.remove();
@@ -53,37 +58,44 @@ function CampusMap({ items = [], pick }) {
   }, [pick ? null : items]);
   return <div ref={ref} className="map" />;
 }
-export function NewReport({ close, refresh }) {
-  const [pin, setPin] = useState(null),
-    [kind, setKind] = useState("lost");
+export function NewReport({ close, refresh, original }) {
+  const [pin, setPin] = useState(
+      original?.lat != null ? { lat: original.lat, lng: original.lng } : null,
+    ),
+    [kind, setKind] = useState(original?.kind || "lost");
   return (
-    <Modal title="Report an item" close={close}>
+    <Modal title={original ? "Edit report" : "Report an item"} close={close}>
       <Submit
-        action={async ({ photo, ...data }) => {
+        action={async ({ photo, remove_photo, ...data }) => {
           const body = new FormData();
           body.append("details", JSON.stringify({ ...data, ...pin, kind }));
           if (photo.size) body.append("photo", photo);
-          await api.post("/reports", body);
+          if (remove_photo) body.append("remove_photo", "true");
+          if (original) await api.put("/reports/" + original.id, body);
+          else await api.post("/reports", body);
           close();
           refresh();
         }}
       >
-        <div className="tabs">
-          {["lost", "found"].map((k) => (
-            <button
-              type="button"
-              className={kind === k ? "chosen" : ""}
-              key={k}
-              onClick={() => setKind(k)}
-            >
-              I {k} something
-            </button>
-          ))}
-        </div>
+        {!original && (
+          <div className="tabs">
+            {["lost", "found"].map((k) => (
+              <button
+                type="button"
+                className={kind === k ? "chosen" : ""}
+                key={k}
+                onClick={() => setKind(k)}
+              >
+                I {k} something
+              </button>
+            ))}
+          </div>
+        )}
         <label>
           Item name
           <input
             name="title"
+            defaultValue={original?.title}
             placeholder="Black leather wallet"
             required
             minLength={3}
@@ -93,7 +105,7 @@ export function NewReport({ close, refresh }) {
         <div className="pair">
           <label>
             Category
-            <select name="category">
+            <select name="category" defaultValue={original?.category}>
               {[
                 "Electronics",
                 "Bags",
@@ -111,13 +123,19 @@ export function NewReport({ close, refresh }) {
           </label>
           <label>
             Date {kind}
-            <input type="date" name="day" required />
+            <input
+              type="date"
+              name="day"
+              defaultValue={original?.day}
+              required
+            />
           </label>
         </div>
         <label>
           Public description
           <textarea
             name="description"
+            defaultValue={original?.description}
             minLength={5}
             maxLength={800}
             required
@@ -128,6 +146,7 @@ export function NewReport({ close, refresh }) {
           Private verification detail
           <textarea
             name="secret"
+            defaultValue={original?.secret}
             minLength={8}
             maxLength={500}
             required
@@ -138,6 +157,7 @@ export function NewReport({ close, refresh }) {
           Approximate location
           <input
             name="location"
+            defaultValue={original?.location}
             minLength={2}
             maxLength={100}
             required
@@ -146,7 +166,16 @@ export function NewReport({ close, refresh }) {
         </label>
         <details>
           <summary>Drop an optional map pin {pin ? "✓" : ""}</summary>
-          <CampusMap pick={setPin} />
+          <CampusMap
+            key={pin ? "with-pin" : "no-pin"}
+            initial={pin}
+            pick={setPin}
+          />
+          {pin && (
+            <button type="button" className="soft" onClick={() => setPin(null)}>
+              Remove pin
+            </button>
+          )}
         </details>
         <label>
           Public photo · optional, up to 5 MB
@@ -160,7 +189,19 @@ export function NewReport({ close, refresh }) {
           Keep names, ID numbers and proof of ownership out of public fields and
           photos.
         </p>
-        <button>Publish {kind} report</button>
+        {original?.photo && (
+          <label className="line">
+            <input
+              style={{ width: "auto" }}
+              type="checkbox"
+              name="remove_photo"
+            />
+            Remove existing photo
+          </label>
+        )}
+        <button>
+          {original ? "Save changes" : "Publish " + kind + " report"}
+        </button>
       </Submit>
     </Modal>
   );
@@ -209,6 +250,25 @@ function Claim({ item, lostId, items, close, refresh }) {
   );
 }
 export default function Reports({ items, mine, refresh, claims }) {
+  const [editing, setEditing] = useState(null);
+  async function manage(report, withdraw) {
+    const url = "/reports/" + report.id;
+    E("");
+    try {
+      if (withdraw) {
+        if (
+          !confirm(
+            "Withdraw this report from search and matching? It will stay in your history.",
+          )
+        )
+          return;
+        await api.post(url + "/withdraw");
+        refresh();
+      } else setEditing((await api.get(url + "/edit")).data);
+    } catch (error) {
+      E(message(error));
+    }
+  }
   const [query, Q] = useState(""),
     [kind, K] = useState(""),
     [map, M] = useState(false),
@@ -233,6 +293,9 @@ export default function Reports({ items, mine, refresh, claims }) {
   const list = selected ? results : show;
   return (
     <>
+      {!mine && !selected && (
+        <Overview items={items} filter={kind} onFilter={K} />
+      )}
       {selected ? (
         <div className="row panel">
           <div>
@@ -241,7 +304,13 @@ export default function Reports({ items, mine, refresh, claims }) {
               Similarity scores help compare reports. Verify every suggestion.
             </p>
           </div>
-          <button className="soft" onClick={() => S(null)}>
+          <button
+            className="soft"
+            onClick={() => {
+              S(null);
+              E("");
+            }}
+          >
             Back to reports
           </button>
         </div>
@@ -260,6 +329,7 @@ export default function Reports({ items, mine, refresh, claims }) {
             {["", "lost", "found"].map((k) => (
               <button
                 key={k}
+                aria-pressed={kind === k}
                 className={kind === k ? "chosen" : ""}
                 onClick={() => K(k)}
               >
@@ -267,7 +337,7 @@ export default function Reports({ items, mine, refresh, claims }) {
               </button>
             ))}
           </div>
-          <button className="soft" onClick={() => M(!map)}>
+          <button className="soft" aria-pressed={map} onClick={() => M(!map)}>
             <MapPin size={17} />
             {map ? "Cards" : "Map"}
           </button>
@@ -280,7 +350,7 @@ export default function Reports({ items, mine, refresh, claims }) {
         </>
       )}
       {error && <p role="alert">{error}</p>}
-      {!list && !error && <p>Comparing reports…</p>}
+      {!list && !error && <Loading label="Comparing reports" />}
       {list?.length === 0 && (
         <div className="empty">
           <Package />
@@ -299,7 +369,7 @@ export default function Reports({ items, mine, refresh, claims }) {
           <article className="card" key={r.id}>
             <div className="cover">
               {r.photo ? (
-                <img src={r.photo} alt={r.title} />
+                <img loading="lazy" src={r.photo} alt={r.title} />
               ) : (
                 <Package size={56} strokeWidth={1.3} />
               )}
@@ -320,27 +390,50 @@ export default function Reports({ items, mine, refresh, claims }) {
                 {r.day}
               </p>
               {r.reasons && (
-                <div className="score">
+                <div className="score match-breakdown">
                   <b>
                     {r.score}% ·{" "}
-                    {r.engine === "local" ? "Local features" : "MiniLM + CLIP"}
+                    {r.engine === "local"
+                      ? "Local features"
+                      : r.reasons.image != null
+                        ? "MiniLM + CLIP"
+                        : "MiniLM"}
                   </b>
                   {Object.entries(r.reasons).map(([key, val]) => (
                     <div className="row" key={key}>
                       {key}
-                      <progress max="100" value={val} />
+                      <progress
+                        aria-label={key + " similarity"}
+                        max="100"
+                        value={val}
+                      />
                       {val}%
                     </div>
                   ))}
+                  <ul className="mt-3 list-disc pl-4 text-sm">
+                    {r.explanation?.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
                 </div>
               )}
               {r.status !== "open" ? (
                 <strong>{r.status}</strong>
               ) : r.mine ? (
-                <button className="soft" onClick={() => S(r)}>
-                  <Sparkles size={16} />
-                  View matches
-                </button>
+                <>
+                  <button className="soft" onClick={() => S(r)}>
+                    <Sparkles size={16} />
+                    View matches
+                  </button>
+                  <div className="row">
+                    <button className="plain" onClick={() => manage(r, false)}>
+                      Edit
+                    </button>
+                    <button className="plain" onClick={() => manage(r, true)}>
+                      Withdraw
+                    </button>
+                  </div>
+                </>
               ) : r.kind === "found" ? (
                 claims.some((c) => c.found === r.id && !c.claimant) ? (
                   <b>Claim submitted</b>
@@ -356,6 +449,13 @@ export default function Reports({ items, mine, refresh, claims }) {
           </article>
         ))}
       </div>
+      {editing && (
+        <NewReport
+          original={editing}
+          close={() => setEditing(null)}
+          refresh={refresh}
+        />
+      )}
       {item && (
         <Claim
           item={item}

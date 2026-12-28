@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { ThemeButton } from "./Overview";
 import { Link2, ArrowRight } from "lucide-react";
 import { api, message } from "./api";
 import { useParams } from "react-router-dom";
@@ -18,6 +19,7 @@ export function Submit({ action, children, className = "" }) {
     [busy, setBusy] = useState(false);
   return (
     <form
+      aria-busy={busy}
       className={"stack " + className}
       onSubmit={async (e) => {
         e.preventDefault();
@@ -51,7 +53,10 @@ export function Entry({ onAuth }) {
   return (
     <main className="entry">
       <section>
-        <Brand />
+        <div className="row">
+          <Brand />
+          <ThemeButton />
+        </div>
         <div>
           <span className="eyebrow">Campus lost &amp; found</span>
           <h1>
@@ -170,7 +175,7 @@ export function Modal({ title, close, children }) {
     ref.current.showModal();
   }, []);
   return (
-    <dialog ref={ref} onCancel={close}>
+    <dialog aria-label={title} ref={ref} onCancel={close}>
       <div className="row mb-5">
         <h2>{title}</h2>
         <button aria-label="Close" className="soft" onClick={close}>

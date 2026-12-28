@@ -8,7 +8,9 @@ University lost and found for local Windows demonstrations. Students publish rep
 
 Follow the setup guide to create the database, install packages and generate a signing secret. Start FastAPI and Vite in separate terminals. Open [LostLink](http://localhost:5177) or the [API schema](http://127.0.0.1:8017/docs).
 
-- Search open reports, filter by type and explore approximate map pins.
+- Explore live counts, filter by type and use approximate map pins. Change themes from the header.
+- Edit or withdraw your own open reports before a claim enters review.
+- Update your name, rotate your password or end all sessions in Account settings.
 - Compare your reports using weighted text, image, distance and date signals.
 - Link a lost report to a private claim. Follow its progress through approval and handover.
 - Download a revocable QR recovery tag. A finder can report a drop-off without seeing the owner's contact details.
@@ -21,3 +23,5 @@ Local feature matching runs without model downloads. Semantic matching requires 
 [Architecture](ARCHITECTURE.md) · [Database](DATABASE_DESIGN.md) · [API](API_DOCUMENTATION.md) · [Matching](AI_MATCHING_DESIGN.md) · [Security and limitations](SECURITY.md)
 
 Official repository · [kartik-gupta42/LostLink-AI](https://github.com/kartik-gupta42/LostLink-AI).
+
+For model readiness use scripts/setup-models.ps1. See [evaluation guidance](docs/EVALUATION.md) before measuring performance on real reports.
