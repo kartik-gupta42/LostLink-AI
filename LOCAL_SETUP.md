@@ -50,7 +50,7 @@ Register a third account separately from the owner and finder. From backend run 
 .\.venv\Scripts\python.exe promote.py reviewer@example.test
 ```
 
-The initial preview created during development used a separate temporary database on port 55483, cached packages and a process-only JWT secret. To promote a registered reviewer in that running preview only, run these commands from the project root.
+The development preview uses a separate local database on port 55483. Its current ignored backend/.env supplies the connection and signing secret. The following legacy environment block is only needed when that file is absent. To promote a registered reviewer in that running preview only, run these commands from the project root.
 
 ```powershell
 $env:PYTHONPATH = "$pwd\backend\.deps"
@@ -61,7 +61,7 @@ Remove-Item Env:DATABASE_URL, Env:PYTHONPATH
 
 This temporary instance is separate from the normal setup. Use synthetic data. Do not commit or copy .local, backend/.deps or node_modules. Use a fresh checkout for a normal installation.
 
-## 5. Optional semantic engine
+## 5. Activate the pretrained engine
 
 From the project root run .\scripts\setup-models.ps1 to install AI dependencies in the backend virtual environment, download the models and check both encoders and the semantic API. The first run needs internet access and disk space. Use .\scripts\setup-models.ps1 -Offline to repeat the checks from cache. The script leaves the active engine and report data unchanged.
 
@@ -100,3 +100,32 @@ Reset prompts twice for a new password. Digest requires SMTP_HOST and SMTP_FROM 
 Local matching is the default and needs no pretrained weights. In the backend environment with requirements-ai.txt installed, run python check_models.py for offline readiness or python check_models.py --download for explicit download and inference. The checker probes both models independently with two different inputs each. It requires finite, nonzero, distinguishable vectors of the expected sizes.
 
 For a fully offline transfer, set MINILM_DIR and CLIP_DIR to trusted absolute directories containing complete Sentence Transformers exports for all-MiniLM-L6-v2 and clip-ViT-B-32. Leave these unset to use the standard Hugging Face cache. Keep weights outside Git. Restart after changing directories. Ensure the same weights are used for indexing and serving. A failed semantic check is a reason to retain local mode. Do not mix encoders in an existing index.
+
+## Verified Windows activation on 28 December 2026
+
+The local preview now uses the backend virtual environment and an ignored backend/.env containing MATCH_ENGINE=semantic and PGVECTOR=auto. The database is lostlink on loopback port 55483, schema public. This local configuration is intentionally excluded from version control. Fresh installations still default to local features. No MINILM_DIR or CLIP_DIR override was needed. Both encoders came from the current Windows user's Hugging Face cache.
+
+Check the cache from the project root without downloading. Run as the same Windows user that downloaded the models.
+
+```powershell
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+.\scripts\setup-models.ps1 -Offline
+```
+
+When switching an existing installation, stop API writes, confirm the database and schema, and back up before modifying derived embeddings. Use pg_dump with the correct host, port, database and registered role. Keep the resulting archive private. In backend/.env set MATCH_ENGINE=semantic and PGVECTOR=auto. Clear any stale process override with Remove-Item Env:MATCH_ENGINE -ErrorAction SilentlyContinue. If there are reports, run the reindex step before serving requests. The empty preview needed no report changes.
+
+```powershell
+Set-Location backend
+.\.venv\Scripts\python.exe reindex.py
+if ($LASTEXITCODE) { throw "Restore the prior engine setting and inspect the error." }
+Set-Location ..
+```
+
+With the configured PostgreSQL cluster running, start the API and UI in separate terminals as in section 3. For the existing preview only, if the port 55483 cluster is stopped, start it in another terminal from the root with the following command.
+
+```powershell
+& 'C:\Program Files\PostgreSQL\18\bin\postgres.exe' -D .local/pg -p 55483 -h 127.0.0.1
+```
+
+Open [API health](http://localhost:5177/api/health). Look for matching.engine semantic, matching.startup_probe synthetic, text dimensions 384 and image dimensions 512. Startup runs the report encoder on synthetic data before serving traffic. The first launch can take longer while models load. The endpoint never reads a user photo. To revert, stop writes, back up, switch to local, reindex populated databases and restart. PGVECTOR=off switches cosine calculation to NumPy without switching encoders.

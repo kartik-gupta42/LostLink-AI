@@ -11,7 +11,7 @@ npm.cmd run build
 
 Set TEST_MODELS=1 in the backend terminal to enable the additional real MiniLM and CLIP integration test after running scripts/setup-models.ps1. Inference uses the local cache.
 
-## Windows checks at revision 003
+## Earlier Windows checks at revision 003
 
 | Check | Observed result |
 |---|---|
@@ -25,7 +25,7 @@ Set TEST_MODELS=1 in the backend terminal to enable the additional real MiniLM a
 
 The database runs overlap. Tests use isolated schemas or temporary SQLite files. Coverage includes legacy data migration, application approval and suspension, hierarchy boundaries, invitations, unauthorized record and media access, scoped search and totals, mutual discovery consent, duplicate resolution, claim evidence, simultaneous approvals, custody QR decoding, handover, passport revocation, dashboard counts, rate limits, session revocation and event revision access. Digest tests use an injected sender. No email was sent. Both Python runs reported two upstream deprecation warnings.
 
-Cached dependencies were used. The model download was blocked and weights were absent. The test pass excludes clean installation, real pretrained inference, representative accuracy, real SMTP, all-role browser coverage, live microphone input, accessibility certification and sustained load. See docs/DEMO.md for manual steps.
+At the time of the earlier regression run, model downloads were blocked. The later semantic integration results below supersede that limitation. The test pass excludes clean installation, real pretrained inference, representative accuracy, real SMTP, all-role browser coverage, live microphone input, accessibility certification and sustained load. See docs/DEMO.md for manual steps.
 
 ## Release checks on 28 December 2026
 
@@ -50,7 +50,7 @@ The tests cover image sanitization from RGBA to 960 x 480 RGB JPEG, 192 local hi
 
 ### Pretrained readiness and SMTP
 
-Neither the project, standard user model caches nor configured overrides supplied the required weights. Both offline probes failed with OSError. The expected 384 MiniLM and 512 CLIP dimensions remain unverified here. From the root on a connected Windows machine run the following in PowerShell.
+The initial offline probes failed before the user installed both models. The later offline verification below passed. From the root on a connected Windows machine run the following in PowerShell.
 
 ```powershell
 .\scripts\setup-models.ps1
@@ -81,3 +81,34 @@ Computed colour checks on the login form gave dark public-link contrast of 9.49:
 - [ ] Edit the transcript, submit a synthetic report and verify the saved description under My reports.
 - [ ] Deny permission and retry. Verify an error or fallback explanation, a usable text field and no unintended submission. Check Stop, cancellation and closing the dialog while listening.
 - [ ] In a browser without speech support verify the typed workflow. Record actual outcomes separately for both languages without capturing sensitive audio.
+
+## Semantic integration evidence, 28 December 2026
+
+The Windows backend virtual environment loaded both cached encoders in offline mode. The API used FastAPI and pgvector 1.0.0 on PostgreSQL 18 with revision 003. The normal preview had zero reports before and after the isolated checks. A private custom-format backup of public was created and its archive listing checked. No live report or table needed conversion.
+
+Run the same focused tests from the repository root with the model cache available. Leave TEST_DATABASE_URL unset for the temporary SQLite fixtures used in this test run.
+
+```powershell
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+$env:OMP_NUM_THREADS = "2"
+$env:TEST_MODELS = "1"
+Set-Location backend
+.\.venv\Scripts\python.exe check_models.py
+.\.venv\Scripts\python.exe -m pytest -q test_workflow.py::test_semantic_models test_workflow.py::test_reindex_failure_rolls_back test_workflow.py::test_location_ranking_and_fallback test_matching.py
+```
+
+Result: 20 passed in 17.18 seconds. The integration test converts a local fixture, checks normalized persisted embeddings, compares photo and no-photo results, verifies private fields are omitted and checks cached encoder reuse. An injected second-row failure verifies rollback. The separate PostgreSQL HTTP run below exercised the real vector operator.
+
+### Live API evidence
+
+Two fictional accounts submitted three multipart reports through Uvicorn in a separate PostgreSQL schema. All three POST /api/reports responses returned 201. GET /api/reports/{id}/matches returned 200. The query was a navy wallet with a generated image. The candidate described a blue card holder with a different generated image. The third report used the same candidate description without an image. The location was identical and the date gap was one day.
+
+| Candidate | Engine | Text | Image | Location | Date | Combined |
+|---|---|---:|---:|---:|---:|---:|
+| With photo | semantic | 77 | 99 | 100 | 87 | 89 |
+| Without photo | semantic | 77 | unavailable | 100 | 87 | 84 |
+
+Both responses explained the date gap, matching place, matching colour and absent brand. The second also said "Photo comparison unavailable". Neither response included raw embeddings, author ID or the private clue. Independent pgvector and NumPy comparisons matched the API score, reasons and explanation. PostgreSQL contained two 384/512 pairs and one 384/null pair.
+
+With that test server stopped and its isolated schema backed up, the same three synthetic rows were reindexed into local 2048/192 features and back to semantic 384/512. The no-photo row remained without an image vector. Report IDs and every non-feature column were compared before, inside and after the transactions and remained identical. The normal preview serves [live startup evidence](http://localhost:5177/api/health) without exposing the test database.

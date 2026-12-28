@@ -7,7 +7,7 @@ These eight groups track the original application and the multi-organization ext
 | 1 | Windows setup, schema migration, navy UI | PostgreSQL 18 migration and Vite build |
 | 2 | Registration, login, administrator roles | Auth and access tests |
 | 3 | Lost and found reports, photos, place search, map | API validation and search tests. Map interaction needs manual review |
-| 4 | Explainable matching | Local features and pgvector tested. Semantic model test pending |
+| 4 | Explainable matching | Local features and pgvector tested. Pretrained inference verified through the report API |
 | 5 | Claim, review, reservation, handover | Multi-account API tests |
 | 6 | Recovery tags and notices | PNG decode, anonymous notification and revocation |
 | 7 | Review dashboard and analytics | Aggregate API checks. Chart rendering needs manual review |
@@ -22,4 +22,4 @@ Before a wider pilot, verify campus identities, add retention policies, test con
 - Search, guest summaries, bilateral recommendations, moderation, duplicate review and private evidence exchanges are integrated.
 - Event streams, operator-assisted recovery and optional email digests supplement the existing notification and session flows.
 
-Remaining validation includes pretrained inference, held-out evaluation, actual SMTP delivery, assistive technology, microphone input, mobile browsers, wider role and mobile walkthroughs and sustained load testing. See TESTING.md for the verified scope.
+Remaining validation includes held-out evaluation, actual SMTP delivery, assistive technology, microphone input, mobile browsers, wider role and mobile walkthroughs and sustained load testing. See TESTING.md for the verified scope.

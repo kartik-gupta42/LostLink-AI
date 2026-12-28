@@ -73,4 +73,27 @@ The new notification rule suppresses only a weaker local candidate when another 
 
 The ceiling for Precision@5 is 1/5 with one labelled positive per eligible query. The four unmatched queries still contribute negatives. Median local encoding was 1.46 ms per report. Input-order replay reduced incorrect pairs from 56 to 36. Reverse-order replay reduced them from 56 to 35. Both retained 28 correct pairs. An earlier report cannot compete against an item that has yet to arrive. These replays assume one eligible pool and do not simulate closures or user edits.
 
-This synthetic fixture informed the investigation. It cannot independently validate generalization. A real correct candidate could have weaker evidence than a distractor and lose an alert. Validate alert recall on a separate consented dataset before broad use. No MiniLM or CLIP quality measurements were obtained.
+This synthetic fixture informed the investigation. It cannot independently validate generalization. A real correct candidate could have weaker evidence than a distractor and lose an alert. Validate alert recall on a separate consented dataset before broad use. This experiment used local features. A separate pretrained run follows.
+
+## Pretrained semantic evaluation, 28 December 2026
+
+Real pretrained inference on synthetic shapes-v1, using the same 64 reports, 53 pictures, 28 eligible positive pairs and 996 negatives. The CPU run used sentence-transformers 5.7.0 and torch 2.16.0+cpu. Cached snapshots were all-MiniLM-L6-v2 at 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 and clip-ViT-B-32 at 327ab6726d33c0e22f920c83f2ff9e4bd38ca37f.
+
+```powershell
+Set-Location backend
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+$env:OMP_NUM_THREADS = "2"
+$env:MATCH_ENGINE = "semantic"
+.\.venv\Scripts\python.exe evaluate.py --source synthetic
+```
+
+| Signals | Precision@5 | Recall@5 | Hit@1 | Incorrect alerts / negatives | Rank ms/query |
+|---|---:|---:|---:|---:|---:|
+| MiniLM text | 0.200 | 1.000 | 28/28 | 132/996 | 4.99 |
+| CLIP image | 0.121 | 0.607 | 6/28 | 113/996 | 4.84 |
+| Combined semantic | 0.200 | 1.000 | 23/28 | 103/996 | 6.28 |
+
+First encoding including cold model loading took 8.72 s. Subsequent reports averaged 88.39 ms and median across all reports was 99.31 ms. Ranking is timed separately using in-memory NumPy, excluding API and database overhead. The app-level HTTP test is in [TESTING.md](../TESTING.md).
+
+Combined MRR was 0.8929. Of 131 static alert pairs, 103 were incorrect, giving a 10.34% false-positive rate across negative pairs and a 78.63% incorrect share among alerts. The arrival and reverse replays produced 107 and 106 incorrect pairs respectively, with 28 correct in both. The stronger-candidate filter is local only. At identical weights the unfiltered local baseline had 56 incorrect alerts and 24 correct first results. This fixture offers no evidence that the semantic engine improves alert precision. Its generated shapes and repeated descriptions are unsuitable for real-world accuracy claims. No weights or thresholds were tuned.

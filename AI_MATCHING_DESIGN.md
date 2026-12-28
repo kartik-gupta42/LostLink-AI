@@ -15,7 +15,7 @@ The algorithm divides the weighted sum by the available weights. It clips negati
 
 Local mode uses normalized character n-grams and OpenCV HSV histograms. When both photos have enough edges, image similarity combines 65% colour and 35% spatial edge density in an 8 by 8 grid. Old records without edge features continue using colour. Reindex to add the new feature to older photos.
 
-Semantic mode uses Sentence Transformers all-MiniLM-L6-v2 for language and clip-ViT-B-32 for photos. Only explicit setup can fetch weights. Normal requests load from the local cache. Unavailable models produce HTTP 503. Mixed engines or incompatible vector dimensions require reindexing.
+Semantic mode uses Sentence Transformers all-MiniLM-L6-v2 for language and clip-ViT-B-32 for photos. Only explicit setup can fetch weights. Normal requests load from the local cache. Semantic startup fails if either model cannot run. Encoding errors during report handling return HTTP 503. Mixed engines or incompatible vector dimensions require reindexing.
 
 JSON stores the feature arrays. PostgreSQL uses pgvector cosine distance when installed. Otherwise NumPy computes cosine similarity. The small edge descriptors always use NumPy. There is no approximate index.
 
@@ -38,3 +38,11 @@ Each conflicting supplied brand or colour multiplies the score by 0.85. Missing 
 ## Inference checks
 
 The loader caches each encoder by model ID and download mode. A configured local directory prevents network fetches for that encoder. Semantic indexing requires MiniLM vectors of length 384 and CLIP vectors of length 512 when images are supplied. Unreadable stored photos raise a validation error. A missing model produces a service error in explicitly selected semantic mode. Local mode stays independent of the optional packages. For measured synthetic results and their limits see [Evaluation](docs/EVALUATION.md).
+
+## Verified semantic runtime
+
+On 28 December 2026 the Windows API loaded both models from the local cache with hub and Transformers network access disabled. The startup check runs the ordinary clean_photo and encode functions with a generated PNG and a fictional description. It publishes only engine, model IDs, measured lengths and the synthetic probe label under /api/health. Subsequent calls reuse the process cache. The independent HTTP test additionally checked actual report ingestion and match retrieval.
+
+Revision 003 stores embeddings in reports.features as JSON. PostgreSQL casts each compatible pair to vector for cosine comparison. No fixed vector columns needed resizing. Semantic text vectors have 384 values and CLIP image vectors have 512. A missing image leaves the image field null. Reindexing is ordered by report ID and updates derived features only in a single transaction. Stop concurrent writes before switching because locking existing rows does not prevent new inserts.
+
+Scores retain the 40/35/15/10 weights. Component values are rounded for display after scoring. The local-only weaker-alert filter does not apply to semantic results. See the [measured comparison](docs/EVALUATION.md) before interpreting the alert threshold.
