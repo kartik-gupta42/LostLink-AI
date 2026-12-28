@@ -191,7 +191,12 @@ def test_alert_filter_requires_comparable_clear_evidence():
     assert len(rows) == 5
     for _, result in rows:
         result["engine"] = "semantic"
-    assert len(list(alert_candidates(rows))) == 5
+    # Semantic dominance allows a different place when text, date and total support it.
+    assert [r for r, _ in alert_candidates(rows)] == ["best", "tie", "photo"]
+    rows[2][1]["reasons"]["date"] = 100
+    for _, result in rows[:2]:
+        result["reasons"]["date"] = 50
+    assert "nearby" in [r for r, _ in alert_candidates(rows)]
 
 
 def test_image_preprocessing_and_local_cosine():
@@ -211,3 +216,78 @@ def test_image_preprocessing_and_local_cosine():
         None, vector, vector, False
     ) == pytest.approx(1)
     assert similarity(None, [1, 0], [0, 1], False) == 0
+
+
+def test_semantic_chronology_and_manual_review():
+    from matching import alert_candidates
+
+    lost = example(day=date(2026, 1, 3))
+    found = example(kind="found")
+    for row in [lost, found]:
+        row.features["mode"] = "semantic"
+    legacy = compare(None, lost, found, False, baseline=True)
+    result = compare(None, lost, found, False)
+    assert result == compare(None, found, lost, False)
+    assert result["score"] < legacy["score"]
+    assert result["manual_review_only"]
+    assert any("before loss" in note for note in result["explanation"])
+    assert not list(alert_candidates([(found, result)]))
+    found.day = date(2026, 1, 2)
+    assert not compare(None, lost, found, False)["manual_review_only"]
+    found.kind = "lost"
+    found.day = date(2026, 1, 1)
+    assert compare(None, lost, found, False) == compare(
+        None, lost, found, False, baseline=True
+    )
+
+
+def test_semantic_photo_alone_and_incompatible_categories():
+    from matching import alert_candidates
+
+    lost, found = example(), example(kind="found")
+    for row in [lost, found]:
+        row.features = dict(mode="semantic", image=[1, 0], text=[1, 0])
+    found.features["text"] = [0, 1]
+    weak = compare(None, lost, found, False)
+    assert weak["score"] == 60 and weak["manual_review_only"]
+    assert not list(alert_candidates([(found, weak)]))
+    found.features["text"] = [1, 0]
+    found.category = "Glasses"
+    conflict = compare(None, lost, found, False)
+    assert conflict["score"] == 65 and conflict["manual_review_only"]
+    found.category = "Other"
+    strong = compare(None, lost, found, False)
+    assert not strong["manual_review_only"]
+    assert list(alert_candidates([(found, strong)]))
+
+
+def test_missing_evidence_scenarios(tmp_path):
+    from evaluate import generate_fixture
+
+    path = generate_fixture(tmp_path)
+    no_images = load_samples(path, scenario="no-images")
+    no_text = load_samples(path, scenario="no-descriptions")
+    assert [(r.id, r.item) for r in no_images] == [(r.id, r.item) for r in no_text]
+    assert all(r.features["image"] is None for r in no_images)
+    assert all(not r.description and any(r.features["text"]) for r in no_text)
+    assert evaluate(no_images, image_only=True)["precision_at_1"] == 0
+
+
+def test_pretrained_alert_regression(tmp_path, monkeypatch):
+    import os
+    from evaluate import generate_fixture, arrival_replay
+
+    if os.getenv("TEST_MODELS") != "1":
+        pytest.skip("Requires cached model weights")
+    monkeypatch.setenv("MATCH_ENGINE", "semantic")
+    rows = load_samples(generate_fixture(tmp_path))
+    before, after = evaluate(rows, baseline=True), evaluate(rows)
+    assert after["false_alerts"] < before["false_alerts"]
+    assert after["alerts"] - after["false_alerts"] == 28
+    assert after["recall_at_5"] == before["recall_at_5"] == 1
+    assert after["precision_at_1"] >= before["precision_at_1"]
+    assert after["mean_reciprocal_rank"] >= before["mean_reciprocal_rank"]
+    for order in (rows, rows[::-1]):
+        replay = arrival_replay(order)
+        assert replay["filtered"]["incorrect"] < replay["baseline"]["incorrect"]
+        assert replay["filtered"]["correct"] == 28

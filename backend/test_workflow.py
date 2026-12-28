@@ -224,6 +224,33 @@ def test_semantic_models(monkeypatch, isolated):
         assert all("secret" not in row and "features" not in row for row in rows.values())
         assert all(a is b for a, b in zip(models(), models()))
 
+        from datetime import timedelta
+        from matching import vector_available
+        from models import Claim
+        with isolated() as db:
+            if os.getenv("TEST_DATABASE_URL"):
+                assert vector_available(db)
+            assert db.query(Claim).count() == 0
+        old = dict(kind="found", title="Black wallet", category="Wallet",
+                   day=str(date.today() - timedelta(days=3)), location="Library",
+                   description="Small black leather wallet", secret="Gold ring inside")
+        notices = owner.get("/api/notices").json()
+        assert len(notices) == 2
+        response = finder.post("/api/reports", data={"details": json.dumps(old)})
+        assert response.status_code == 201
+        earlier = response.json()["id"]
+        assert owner.get("/api/notices").json() == notices
+        url = f"/api/reports/{lost}/matches"
+        ranked = owner.get(url).json()
+        assert [r["id"] for r in ranked] == [found, missing, earlier]
+        assert ranked[-1]["manual_review_only"] and ranked[-1]["score"] >= 55
+        monkeypatch.setenv("PGVECTOR", "off")
+        assert owner.get(url).json() == ranked
+        old.pop("description")
+        assert finder.post("/api/reports", data={"details": json.dumps(old)}).status_code == 422
+        with isolated() as db:
+            assert db.query(Claim).count() == 0
+
 
 def test_reindex_failure_rolls_back(isolated, monkeypatch):
     import reindex

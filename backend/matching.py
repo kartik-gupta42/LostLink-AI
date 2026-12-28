@@ -158,7 +158,7 @@ def phrase(value):
     return " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", value).casefold()))
 
 
-def compare(db, left, right, pg):
+def compare(db, left, right, pg, *, baseline=False):
     a, b = left.features, right.features
     if a["mode"] != b["mode"]:
         raise HTTPException(409, "Reindex reports after changing matching engines")
@@ -208,13 +208,30 @@ def compare(db, left, right, pg):
             total *= 0.85
             notes.append("Different " + attr + " reduced the score")
     categories = {phrase(left.category), phrase(right.category)}
-    if len(categories) > 1 and not categories.intersection({"", "other"}):
+    category_conflict = len(categories) > 1 and not categories.intersection(
+        {"", "other"}
+    )
+    if category_conflict:
         total *= 0.65
         notes.append("Different categories reduced the score")
     if a["mode"] == "local" and factors["text"] < 0.2 and "image" in factors:
         total = min(total, 0.49)
         notes.append("Limited text overlap limits the score to 49% or less")
+    review = []
+    if a["mode"] == "semantic" and not baseline:
+        # The event dates describe loss and discovery, irrespective of submission order.
+        if {left.kind, right.kind} == {"lost", "found"}:
+            lost, found = (left, right) if left.kind == "lost" else (right, left)
+            if (lost.day - found.day).days > 1:
+                total *= 0.85
+                review.append("Found more than a day before loss, score reduced")
+            if category_conflict:
+                review.append("Conflicting categories")
+            if round(factors["text"] * 100) < ALERT_THRESHOLD:
+                review.append("Insufficient text support")
+    notes.extend(reason + " (manual review only)" for reason in review)
     return dict(
+        manual_review_only=bool(review),
         score=round(total * 100),
         reasons={k: round(v * 100) for k, v in factors.items()},
         engine=a["mode"],
@@ -228,6 +245,7 @@ def alert_candidates(ranked, *, baseline=False):
         (row, result)
         for row, result in ranked[:5]
         if result["score"] >= ALERT_THRESHOLD
+        and (baseline or not result.get("manual_review_only"))
     ]
     for row, result in eligible:
         signals = result["reasons"]
@@ -238,14 +256,14 @@ def alert_candidates(ranked, *, baseline=False):
                 alternative["score"] > result["score"]
                 and evidence.keys() == signals.keys()
                 and evidence["text"] > signals["text"]
-                and all(evidence[k] >= value for k, value in signals.items())
+                and (
+                    evidence["date"] >= signals["date"]
+                    if result["engine"] == "semantic"
+                    else all(evidence[k] >= value for k, value in signals.items())
+                )
             )
 
-        if (
-            baseline
-            or result["engine"] != "local"
-            or not any(stronger(other) for _, other in eligible)
-        ):
+        if baseline or not any(stronger(other) for _, other in eligible):
             yield row, result
 
 

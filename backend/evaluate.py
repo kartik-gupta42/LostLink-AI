@@ -40,7 +40,7 @@ class Sample(BaseModel):
         return self
 
 
-def load_samples(path):
+def load_samples(path, *, scenario="full"):
     from types import SimpleNamespace
 
     reports = []
@@ -53,6 +53,10 @@ def load_samples(path):
             raise ValueError("Report IDs must be unique")
         ids.add(sample.id)
         report = SimpleNamespace(**sample.model_dump(), photo=None)
+        if scenario == "no-images":
+            report.image = None
+        elif scenario == "no-descriptions":
+            report.description = ""
         if report.image:
             photo = (path.parent / report.image).resolve()
             if not photo.is_relative_to(path.parent.resolve()):
@@ -83,7 +87,7 @@ def evaluate(reports, text_only=False, image_only=False, *, baseline=False):
         for r in found:
             if r.author == query.author:
                 continue
-            result = compare(None, query, r, False)
+            result = compare(None, query, r, False, baseline=baseline)
             comparisons[r.id] = result
             score = result["reasons"]["text"] if text_only else result["score"]
             if image_only:
@@ -120,6 +124,8 @@ def evaluate(reports, text_only=False, image_only=False, *, baseline=False):
         "false_positive_rate": false_alerts / negatives if negatives else None,
         "ranking_ms_per_query": 1000 * (perf_counter() - start) / len(lost),
         "found_reports": len(found),
+        "precision_at_1": ranks.count(1) / len(recall),
+        "correct_first": ranks.count(1),
         "hit_at_1": sum(r == 1 for r in ranks) / len(recall),
         "hit_at_5": sum(r <= 5 for r in ranks) / len(recall),
         "mean_reciprocal_rank": sum(1 / r for r in ranks) / len(recall),
@@ -133,13 +139,13 @@ def arrival_replay(reports):
     """Treat input order as arrival order. Count pairs, not individual inbox entries."""
     counts = {key: dict(correct=0, incorrect=0) for key in ("baseline", "filtered")}
     for index, query in enumerate(reports):
-        pairs = [
-            (r, compare(None, query, r, False))
-            for r in reports[:index]
-            if r.kind != query.kind and r.author != query.author
-        ]
-        pairs.sort(key=lambda pair: (-pair[1]["score"], pair[0].id))
         for key, values in counts.items():
+            pairs = [
+                (r, compare(None, query, r, False, baseline=key == "baseline"))
+                for r in reports[:index]
+                if r.kind != query.kind and r.author != query.author
+            ]
+            pairs.sort(key=lambda pair: (-pair[1]["score"], pair[0].id))
             for r, _ in alert_candidates(pairs, baseline=key == "baseline"):
                 values["correct" if r.item == query.item else "incorrect"] += 1
     return counts
@@ -198,14 +204,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path, nargs="?")
     parser.add_argument("--source", choices=["synthetic", "consented"], required=True)
+    parser.add_argument(
+        "--scenario", choices=["full", "no-images", "no-descriptions"], default="full"
+    )
     args = parser.parse_args()
     if args.dataset is None:
         if args.source != "synthetic":
             parser.error("Provide a consented JSONL file")
         with TemporaryDirectory() as tmp:
-            reports = load_samples(generate_fixture(Path(tmp)))
+            reports = load_samples(generate_fixture(Path(tmp)), scenario=args.scenario)
     else:
-        reports = load_samples(args.dataset)
+        reports = load_samples(args.dataset, scenario=args.scenario)
     durations = [r.encode_ms for r in reports]
     timing = dict(
         first_ms=durations[0],
@@ -218,6 +227,7 @@ if __name__ == "__main__":
         json.dumps(
             {
                 "source": args.source,
+                "scenario": args.scenario,
                 "encoding": timing,
                 "fixture": "shapes-v1" if not args.dataset else "provided",
                 "combined_baseline": evaluate(reports, baseline=True),
