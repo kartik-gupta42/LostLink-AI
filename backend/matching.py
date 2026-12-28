@@ -12,14 +12,15 @@ from PIL import Image, ImageOps
 from sklearn.feature_extraction.text import HashingVectorizer
 from sqlalchemy import text
 
-lexical = HashingVectorizer(analyzer="char_wb", ngram_range=(3, 5),
-                            n_features=2048, alternate_sign=False)
+lexical = HashingVectorizer(
+    analyzer="char_wb", ngram_range=(3, 5), n_features=2048, alternate_sign=False
+)
 
 
 def clean_photo(raw):
     if not raw:
         return None
-    if len(raw) > 5 * 1024 ** 2:
+    if len(raw) > 5 * 1024**2:
         raise HTTPException(413, "Image exceeds 5 MB")
     try:
         with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as im:
@@ -39,13 +40,25 @@ IMAGE_MODEL = "sentence-transformers/clip-ViT-B-32"
 ALERT_THRESHOLD = 55
 
 
-@lru_cache(maxsize=2)
-def models(download=False):
-    """Only the explicit model setup command may fetch weights."""
+@lru_cache(maxsize=4)
+def load_encoder(name, download=False):
+    """Only explicit setup may fetch weights. Local overrides must be directories."""
+    from pathlib import Path
     from sentence_transformers import SentenceTransformer
-    return tuple(SentenceTransformer(name, local_files_only=not download,
-                                     trust_remote_code=False)
-                 for name in (TEXT_MODEL, IMAGE_MODEL))
+
+    key = "MINILM_DIR" if name == TEXT_MODEL else "CLIP_DIR"
+    directory = os.getenv(key)
+    if directory and not Path(directory).is_dir():
+        raise ValueError(f"{key} must name a local model directory")
+    return SentenceTransformer(
+        directory or name,
+        local_files_only=bool(directory) or not download,
+        trust_remote_code=False,
+    )
+
+
+def models():
+    return load_encoder(TEXT_MODEL), load_encoder(IMAGE_MODEL)
 
 
 def normalized(values):
@@ -66,8 +79,22 @@ def edge_profile(rgb):
 
 def encode(report):
     title = f"{report.title} {report.category} {report.description}"
-    title += " " + " ".join(getattr(report,k,"") or "" for k in ("brand","colour","distinctive"))
-    image = Image.open(io.BytesIO(report.photo)) if report.photo else None
+    title += " " + " ".join(
+        getattr(report, k, "") or "" for k in ("brand", "colour", "distinctive")
+    )
+    image = None
+    if report.photo:
+        try:
+            with Image.open(
+                io.BytesIO(report.photo), formats=["JPEG", "PNG", "WEBP"]
+            ) as source:
+                if source.width * source.height > 16000000:
+                    raise ValueError()
+                image = source.convert("RGB")
+        except (OSError, ValueError, Image.DecompressionBombError) as exc:
+            raise HTTPException(
+                422, "Unreadable report photo. Replace it before indexing."
+            ) from exc
     mode = os.getenv("MATCH_ENGINE", "local")
     visual = None
     edges = None
@@ -75,17 +102,25 @@ def encode(report):
         try:
             language, clip = models()
             words = normalized(language.encode(title, normalize_embeddings=True))
+            if len(words) != 384:
+                raise ValueError("Incorrect MiniLM dimensions")
             if image:
                 visual = normalized(clip.encode(image, normalize_embeddings=True))
+                if len(visual) != 512:
+                    raise ValueError("Incorrect CLIP dimensions")
         except Exception as exc:
-            raise HTTPException(503, "Semantic models unavailable. Check model setup.") from exc
+            raise HTTPException(
+                503, "Semantic models unavailable. Check model setup."
+            ) from exc
     elif mode == "local":
         words = lexical.transform([title]).toarray()[0].tolist()
         if image:
             rgb = np.array(image)
             edges = edge_profile(rgb)
             hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
-            hist = cv2.calcHist([hsv], [0, 1, 2], None, [12, 4, 4], [0, 180, 0, 256, 0, 256])
+            hist = cv2.calcHist(
+                [hsv], [0, 1, 2], None, [12, 4, 4], [0, 180, 0, 256, 0, 256]
+            )
             visual = normalized(hist.flatten())
     else:
         raise HTTPException(503, "Unknown matching engine")
@@ -93,8 +128,15 @@ def encode(report):
 
 
 def vector_available(db):
-    return (db.bind.dialect.name == "postgresql" and os.getenv("PGVECTOR") != "off"
-            and db.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector')")))
+    return (
+        db.bind.dialect.name == "postgresql"
+        and os.getenv("PGVECTOR") != "off"
+        and db.scalar(
+            text(
+                "SELECT to_regtype('vector') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector')"
+            )
+        )
+    )
 
 
 def similarity(db, a, b, pg):
@@ -103,8 +145,10 @@ def similarity(db, a, b, pg):
     if not any(a) or not any(b):
         return 0.0
     if pg:
-        score = db.scalar(text("SELECT 1 - (CAST(:a AS vector) <=> CAST(:b AS vector))"),
-                          {"a": str(a), "b": str(b)})
+        score = db.scalar(
+            text("SELECT 1 - (CAST(:a AS vector) <=> CAST(:b AS vector))"),
+            {"a": str(a), "b": str(b)},
+        )
     else:
         score = np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
     return float(np.clip(score, 0, 1)) if np.isfinite(score) else 0.0
@@ -130,28 +174,39 @@ def compare(db, left, right, pg):
     else:
         notes.append("Photo comparison unavailable")
     if left.lat is not None and right.lat is not None:
-        digits = 2 if getattr(left,"org_id",None)!=getattr(right,"org_id",None) else 3
-        lat1,lat2,lon1,lon2 = [round(v,digits) for v in (left.lat,right.lat,left.lng,right.lng)]
+        digits = (
+            2 if getattr(left, "org_id", None) != getattr(right, "org_id", None) else 3
+        )
+        lat1, lat2, lon1, lon2 = [
+            round(v, digits) for v in (left.lat, right.lat, left.lng, right.lng)
+        ]
         delta = (lon1 - lon2 + 180) % 360 - 180
-        meters = 111320 * hypot(lat1 - lat2, delta
-                                * cos(radians((lat1 + lat2) / 2)))
+        meters = 111320 * hypot(lat1 - lat2, delta * cos(radians((lat1 + lat2) / 2)))
         factors["location"] = exp(-meters / 500)
         notes.append(f"Pins about {round(meters)} m apart")
     else:
-        place = phrase(left.location) if getattr(left,"org_id",None)==getattr(right,"org_id",None) else ""
+        place = (
+            phrase(left.location)
+            if getattr(left, "org_id", None) == getattr(right, "org_id", None)
+            else ""
+        )
         factors["location"] = float(bool(place) and place == phrase(right.location))
-        notes.append("Same place name" if factors["location"] else "Different place names")
+        notes.append(
+            "Same place name" if factors["location"] else "Different place names"
+        )
     weights = dict(text=40, image=35, date=10, location=15)
-    total = sum(weights[k] * v for k, v in factors.items()) / sum(weights[k] for k in factors)
+    total = sum(weights[k] * v for k, v in factors.items()) / sum(
+        weights[k] for k in factors
+    )
     for attr in ("brand", "colour"):
-        first, second = [phrase(getattr(obj,attr,"") or "") for obj in (left,right)]
+        first, second = [phrase(getattr(obj, attr, "") or "") for obj in (left, right)]
         if not first or not second:
-            notes.append(attr.capitalize()+" missing")
+            notes.append(attr.capitalize() + " missing")
         elif first == second:
-            notes.append("Same "+attr)
+            notes.append("Same " + attr)
         else:
             total *= 0.85
-            notes.append("Different "+attr+" reduced the score")
+            notes.append("Different " + attr + " reduced the score")
     categories = {phrase(left.category), phrase(right.category)}
     if len(categories) > 1 and not categories.intersection({"", "other"}):
         total *= 0.65
@@ -159,5 +214,9 @@ def compare(db, left, right, pg):
     if a["mode"] == "local" and factors["text"] < 0.2 and "image" in factors:
         total = min(total, 0.49)
         notes.append("Limited text overlap limits the score to 49% or less")
-    return dict(score=round(total * 100), reasons={k: round(v * 100) for k, v in factors.items()},
-                engine=a["mode"], explanation=notes)
+    return dict(
+        score=round(total * 100),
+        reasons={k: round(v * 100) for k, v in factors.items()},
+        engine=a["mode"],
+        explanation=notes,
+    )

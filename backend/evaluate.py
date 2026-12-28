@@ -2,6 +2,8 @@
 
 import argparse
 from time import perf_counter
+from statistics import mean, median
+from tempfile import TemporaryDirectory
 import json
 from datetime import date
 from pathlib import Path
@@ -57,7 +59,9 @@ def load_samples(path):
                 raise ValueError("Photo must be inside the dataset directory")
             with photo.open("rb") as source:
                 report.photo = clean_photo(source.read(5242881))
+        started = perf_counter()
         report.features = encode(report)
+        report.encode_ms = (perf_counter() - started) * 1000
         reports.append(report)
     return reports
 
@@ -120,17 +124,81 @@ def evaluate(reports, text_only=False, image_only=False):
     }
 
 
+def generate_fixture(folder):
+    """Deterministic synthetic shapes, ambiguous negatives and absent matches."""
+    from PIL import Image, ImageDraw
+
+    path = folder / "synthetic.jsonl"
+    rows = []
+    for i in range(36):
+        name, synonym = [
+            ("backpack", "rucksack"),
+            ("wallet", "purse"),
+            ("phone", "handset"),
+            ("book", "notebook"),
+        ][i % 4]
+        colour = ["blue", "red", "green"][(i // 4) % 3]
+        for side, kind in enumerate(("lost", "found")):
+            if (i >= 32 and not side) or (28 <= i < 32 and side):
+                continue
+            row = dict(
+                id=len(rows) + 1,
+                author=f"synthetic-{i}-{side}",
+                kind=kind,
+                item=f"object-{i}",
+                title=f"{colour} {synonym if side else name}",
+                category=name,
+                colour=colour,
+                description=[
+                    "small striped case",
+                    "large with a patch",
+                    "plain fabric",
+                ][i // 12],
+                location=["Lobby", "Desk", "Garden"][
+                    (i + int(side and i % 5 == 0)) % 3
+                ],
+                day=f"2026-01-{1 + i % 22 + side:02d}",
+            )
+            if (i + side) % 6:
+                img = Image.new("RGB", (96, 96), "white")
+                draw = ImageDraw.Draw(img)
+                x = 12 + i % 4 * 5 + side * 3
+                draw.rectangle((x, 10, 86, 72 + i // 12 * 5), fill=colour)
+                draw.line((x, 12, 72, 55 + i % 10), fill="black", width=4)
+                row["image"] = str(row["id"]) + ".png"
+                img.save(folder / row["image"])
+            rows.append(json.dumps(row))
+    path.write_text("\n".join(rows), encoding="utf8")
+    return path
+
+
 if __name__ == "__main__":
     load_dotenv()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dataset", type=Path)
+    parser.add_argument("dataset", type=Path, nargs="?")
     parser.add_argument("--source", choices=["synthetic", "consented"], required=True)
     args = parser.parse_args()
-    reports = load_samples(args.dataset)
+    if args.dataset is None:
+        if args.source != "synthetic":
+            parser.error("Provide a consented JSONL file")
+        with TemporaryDirectory() as tmp:
+            reports = load_samples(generate_fixture(Path(tmp)))
+    else:
+        reports = load_samples(args.dataset)
+    durations = [r.encode_ms for r in reports]
+    timing = dict(
+        first_ms=durations[0],
+        remaining_mean_ms=mean(durations[1:]) if len(durations) > 1 else None,
+        median_ms=median(durations),
+        with_images=sum(bool(r.image) for r in reports),
+        reports=len(reports),
+    )
     print(
         json.dumps(
             {
                 "source": args.source,
+                "encoding": timing,
+                "fixture": "shapes-v1" if not args.dataset else "provided",
                 "combined": evaluate(reports),
                 "image_only": evaluate(reports, image_only=True),
                 "text_only": evaluate(reports, text_only=True),

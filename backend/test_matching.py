@@ -138,3 +138,26 @@ def test_modalities_with_missing_images():
     assert evaluate(rows, image_only=True)["recall_at_5"] == 0
     assert evaluate(rows, text_only=True)["recall_at_5"] == 1
     assert evaluate(rows)["false_positive_rate"] is None
+
+
+def test_synthetic_benchmark(tmp_path):
+    from evaluate import generate_fixture
+
+    reports = load_samples(generate_fixture(tmp_path))
+    result = evaluate(reports)
+    assert result["queries"] == 32 and result["queries_with_match"] == 28
+    assert all(r.encode_ms >= 0 for r in reports)
+    assert result["false_positive_rate"] == result["false_alerts"] / (32 * 32 - 28)
+
+
+def test_corrupt_stored_image():
+    with pytest.raises(HTTPException) as error:
+        example(photo=b"unreadable")
+    assert error.value.status_code == 422
+
+
+def test_renormalized_weights():
+    a, b = example(), example(location="elsewhere")
+    assert compare(None, a, b, False)["score"] == round(100 * 50 / 65)
+    a, b = example(photo=scene()), example(location="elsewhere", photo=scene())
+    assert compare(None, a, b, False)["score"] == 85
