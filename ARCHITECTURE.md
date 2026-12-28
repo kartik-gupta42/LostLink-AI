@@ -6,7 +6,7 @@ FastAPI mounts seven routers. auth.py checks the JWT against the session table a
 
 SQLAlchemy creates a request-scoped session. Each mutation commits its record changes and in-app notices together. Admin review acquires report row locks in ID order and refreshes the claim before checking its state. PostgreSQL partial unique indexes provide a second guard against competing approvals.
 
-The synchronous matcher scans eligible candidate embeddings within a date window. It defers photo bytes during comparison. For larger collections, split media storage from metadata, paginate browsing, prefilter embeddings using indexed typed vector columns, batch comparisons and move inference into a worker. Notice changes arrive through authenticated server-sent events. The server checks the latest scoped notice ID every two seconds, revalidates access and ends each stream after about five minutes. The browser also refreshes every 30 seconds. Optional operator-triggered SMTP digests are separate.
+The synchronous matcher scans eligible candidate embeddings within a date window. It defers photo bytes during comparison. For larger collections, split media storage from metadata, paginate browsing, prefilter embeddings using indexed typed vector columns, batch comparisons and move inference into a worker. Notice changes arrive through authenticated server-sent events. The server checks the latest scoped notice ID every two seconds, revalidates access and ends each stream after about five minutes. Visible tabs also refresh every 30 seconds. Hidden tabs release their event stream and timer, then refresh when visible again. Optional operator-triggered SMTP digests are separate.
 
 ## Workspace boundaries
 

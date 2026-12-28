@@ -34,3 +34,7 @@ See [the evaluation guide](docs/EVALUATION.md) for the input schema, text-only b
 Private candidates are excluded. Public sharing requires platform discovery enabled, active organizations with public and share enabled on both sides, two public reports and a date gap within both windows. Cross-workspace pins are rounded to two decimals before comparison. Identical free-text place names in different organizations give no location credit. The external summary omits photos, descriptions, exact place names and contacts. External recommendations require staff coordination. They do not authorize cross-tenant claims.
 
 Each conflicting supplied brand or colour multiplies the score by 0.85. Missing attributes are explained. Same-kind duplicate review uses the same comparison within the organization. An administrator explicitly dismisses or merges a pair. The lower ID survives and the secondary record remains linked in history.
+
+## Inference checks
+
+The loader caches each encoder by model ID and download mode. A configured local directory prevents network fetches for that encoder. Semantic indexing requires MiniLM vectors of length 384 and CLIP vectors of length 512 when images are supplied. Unreadable stored photos raise a validation error. A missing model produces a service error in explicitly selected semantic mode. Local mode stays independent of the optional packages. For measured synthetic results and their limits see [Evaluation](docs/EVALUATION.md).

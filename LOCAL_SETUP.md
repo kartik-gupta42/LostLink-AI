@@ -94,3 +94,9 @@ python account_tools.py registered@example.test --digest 3
 ```
 
 Reset prompts twice for a new password. Digest requires SMTP_HOST and SMTP_FROM and supports SMTP_PORT (default 465), SMTP_USER and SMTP_PASSWORD. Use a TLS-enabled server. Run on demand for verified subscribers. A committed digest records the latest unread ID per workspace and recipient. A crash between SMTP acceptance and commit may cause repeat delivery. In-app delivery works independently.
+
+## Model diagnostics
+
+Local matching is the default and needs no pretrained weights. In the backend environment with requirements-ai.txt installed, run python check_models.py for offline readiness or python check_models.py --download for explicit download and inference. The checker probes both models independently with two different inputs each. It requires finite, nonzero, distinguishable vectors of the expected sizes.
+
+For a fully offline transfer, set MINILM_DIR and CLIP_DIR to trusted absolute directories containing complete Sentence Transformers exports for all-MiniLM-L6-v2 and clip-ViT-B-32. Leave these unset to use the standard Hugging Face cache. Keep weights outside Git. Restart after changing directories. Ensure the same weights are used for indexing and serving. A failed semantic check is a reason to retain local mode. Do not mix encoders in an existing index.

@@ -22,4 +22,4 @@ Before a wider pilot, verify campus identities, add retention policies, test con
 - Search, guest summaries, bilateral recommendations, moderation, duplicate review and private evidence exchanges are integrated.
 - Event streams, operator-assisted recovery and optional email digests supplement the existing notification and session flows.
 
-Remaining validation includes pretrained inference, held-out evaluation, actual SMTP delivery, assistive technology, microphone input, mobile browsers, a full browser recovery walkthrough and load testing. See TESTING.md for the verified scope.
+Remaining validation includes pretrained inference, held-out evaluation, actual SMTP delivery, assistive technology, microphone input, mobile browsers, wider role and mobile walkthroughs and sustained load testing. See TESTING.md for the verified scope.

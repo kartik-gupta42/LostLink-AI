@@ -24,6 +24,8 @@ Local feature matching runs without model downloads. Semantic matching requires 
 
 Register an organization in [Organizations](http://localhost:5177/organizations). A platform administrator activates it. Owners can then invite existing accounts, configure visibility and add places. Staff use [Custody](http://localhost:5177/operations) to accept items and track transfers. Approval and handover require independent human review. See the Windows guide for platform administrator setup.
 
+[Submission report](docs/SUBMISSION.md) and [reproducible evaluation](docs/EVALUATION.md) summarize the release checks and limitations.
+
 ## Reference
 
 [Architecture](ARCHITECTURE.md) · [Database](DATABASE_DESIGN.md) · [API](API_DOCUMENTATION.md) · [Matching](AI_MATCHING_DESIGN.md) · [Security and limitations](SECURITY.md)
