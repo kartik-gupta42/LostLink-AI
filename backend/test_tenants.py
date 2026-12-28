@@ -355,3 +355,16 @@ def test_operator_workflows(isolated):
     assert (
         stats["throttled"] >= 1 and stats["handovers"] == [] and stats["reporters"] == 0
     )
+
+
+def test_alert_suppression_preserves_browsable_matches(isolated):
+    best, other, owner = [account(n) for n in ("best", "other", "owner")]
+    first = submit(best, "found").json()["id"]
+    second = submit(other, "found", title="Large blue backpack").json()["id"]
+    lost = submit(owner, "lost").json()["id"]
+    rows = owner.get(f"/api/reports/{lost}/matches").json()
+    assert [r["id"] for r in rows] == [first, second]
+    assert 55 <= rows[1]["score"] < rows[0]["score"]
+    assert len(owner.get("/api/notices").json()) == 1
+    assert len(best.get("/api/notices").json()) == 1
+    assert other.get("/api/notices").json() == []
