@@ -23,7 +23,7 @@ JSON stores the feature arrays. PostgreSQL uses pgvector cosine distance when in
 
 Different named categories multiply the combined score by 0.65 unless one category is Other. A local photo match with text similarity below 20% cannot exceed 49%. This reduces alerts based on colour alone but can miss genuine matches with different descriptions. These are uncalibrated defaults. The percentage describes similarity, not the probability of ownership.
 
-The UI shows up to ten candidates in descending score order, with report ID breaking ties. It includes component values and explains missing photos, location comparisons and penalties. New reports trigger notices for up to five candidates scoring at least 55%.
+The UI shows up to ten candidates in descending score order, with report ID breaking ties. It includes component values and explains missing photos, location comparisons and penalties. New reports consider the first five candidates scoring at least 55%. For local features only, suppress an alert if another qualifying candidate has the same available components, a higher total, higher text similarity and equal or better values on every component. The check uses displayed integer scores. Keep ties, different evidence sets and trade-offs. All suggestions remain available in their original rank order. The filter never reads labels, controls claim eligibility or changes semantic mode. See the evaluation guide for the risk of missed alerts.
 
 ## Evaluation
 

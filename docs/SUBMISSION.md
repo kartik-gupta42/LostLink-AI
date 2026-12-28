@@ -23,7 +23,13 @@ A finder may describe the same object differently from its owner. Shared public 
 
 A browser walkthrough using three synthetic accounts completed reporting, matching, claim submission, intake, approval, simulated pickup and receipt verification. API tests additionally checked two independent organizations, shared discovery consent, suspended access, evidence requests and concurrent approvals. PostgreSQL passed 36 tests with one optional model skip. SQLite passed 34 with three skips. The frontend passed six tests and a production build. The two database suites overlap.
 
-The reproducible shapes-v1 fixture pairs synthetic descriptions and generated shapes. The local combined ranker retrieved all 28 available positives within five positions, but 56 of 84 alerts were wrong. A top-five hit alone therefore does not make an alert trustworthy. The sample is too artificial to estimate real recovery rates. No pretrained accuracy or latency is claimed.
+The reproducible shapes-v1 fixture pairs synthetic descriptions and generated shapes. The local combined ranker retrieved all 28 available positives within five positions, and initially generated 56 incorrect alerts out of 84. The revised local notification rule produced 20 incorrect alerts out of 48 in the same static comparison. File-order replay produced 36 incorrect alerts out of 64. All three comparisons retained 28 correct pairs. Rankings stayed unchanged. A top-five hit alone therefore does not make an alert trustworthy. The sample is too artificial to estimate real recovery rates. No pretrained accuracy or latency is claimed.
+
+### Targeted follow-up
+
+The release follow-up passed 23 targeted Python checks and the Vite production build. The PostgreSQL read test served 800 populated search requests with eight workers, zero errors and 83.20 ms p95 latency. Keyboard checks covered focus return and map pin placement. These checks supplement the earlier full suites. See [testing](../TESTING.md) for scope and manual speech checks.
+
+Both pretrained probes failed because local weights were unavailable. The demonstrated engine is the offline baseline. SMTP configuration checks used a mock transport. Real delivery, live dictation and assistive technology certification remain unverified.
 
 ### Demonstration and discussion
 

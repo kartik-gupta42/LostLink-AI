@@ -20,7 +20,7 @@ Run once per engine on exactly the same records. MATCH_ENGINE selects the engine
 
 - Hit at 1 and 5 measure the share of eligible lost queries with at least one correct candidate in the first one or five results.
 - Mean reciprocal rank averages the inverse rank of the first correct result. Ranking metrics exclude queries with no eligible positive. The output gives both counts.
-- Alert counts simulate the top five candidates scoring at least 55 for each lost query against all found reports. False alert share includes unmatched queries and is null if no alerts fire. This static simulation does not reproduce chronological delivery.
+- Baseline alert counts simulate the top five candidates scoring at least 55 for each lost query against all found reports. False alert share includes unmatched queries and is null if no alerts fire. This static simulation does not reproduce chronological delivery.
 - The text-only baseline uses the text component without image, place, date or category penalties. Category is part of the encoded text.
 
 Synthetic unit tests exercise arithmetic and edge cases only. Do not present them as model accuracy.
@@ -29,7 +29,7 @@ For generated fixtures use --source synthetic. Include optional brand, colour an
 
 A Windows smoke run used three synthetic lost queries, five found records and solid-colour images. Two queries had matching labels. Local combined scoring emitted three alerts including one incorrect alert. These fixtures only check the pipeline. They cannot establish model performance.
 
-## Reproducible baseline on Windows
+## Original baseline on Windows
 
 From backend, use the configured environment and omit the dataset path to generate shapes-v1 in a temporary directory. The script makes no changes to the application database.
 
@@ -51,3 +51,26 @@ Encoding took 19.17 ms for the first report and averaged 2.26 ms for subsequent 
 Each matched query has one positive, so precision@5 cannot exceed 0.20 here. Combined false-positive rate was 5.62% of negative pairs, while 56 of 84 generated alerts were incorrect. Alert usefulness needs separate validation. The text-only baseline had a higher hit@1 than combined (28 versus 24 correct first results). Avoid tuning thresholds to this toy fixture.
 
 For a separate pretrained run, install the optional dependencies and verify both encoders first. Set MATCH_ENGINE to semantic only in the evaluation terminal and repeat the command. Check the engine field of each result and restore the previous environment setting. Keep synthetic and consented results separate.
+
+## Alert selection experiment on shapes-v1
+
+Run python evaluate.py --source synthetic from backend with MATCH_ENGINE=local. The command compares combined_baseline and combined on the same 64 encoded reports. Independent text and image baselines still use the original threshold. The CLI also evaluates pairs as reports arrive, once in file order and once in reverse. A pair counts once even if two recipients see it.
+
+Of 56 false alerts, 50 shared category and colour with the query, 48 were ranked below first place, and eight were ranked first. In the four matched queries with an incorrect first result, exact place agreement helped a distractor beat the correct item despite weaker text. A first-result-only policy would therefore discard four correct alerts. No held-out evidence justifies changing the ranking weights.
+
+The new notification rule suppresses only a weaker local candidate when another in the same top five has strictly stronger text and total scores, identical available signals and no worse individual component. Ties and differences in photo availability remain eligible. Browse results are unchanged.
+
+| Static lost-to-found comparison | Baseline | Filtered |
+|---|---:|---:|
+| Precision@5 | 0.200 | 0.200 |
+| Recall@5 | 1.000 | 1.000 |
+| Hit@1 | 24/28 | 24/28 |
+| Correct alert pairs | 28 | 28 |
+| Incorrect alert pairs | 56 | 20 |
+| False-positive rate | 56/996 (5.62%) | 20/996 (2.01%) |
+| Incorrect share of alerts | 56/84 (66.67%) | 20/48 (41.67%) |
+| Ranking and alert selection ms/query | 15.36 | 16.72 |
+
+The ceiling for Precision@5 is 1/5 with one labelled positive per eligible query. The four unmatched queries still contribute negatives. Median local encoding was 1.46 ms per report. Input-order replay reduced incorrect pairs from 56 to 36. Reverse-order replay reduced them from 56 to 35. Both retained 28 correct pairs. An earlier report cannot compete against an item that has yet to arrive. These replays assume one eligible pool and do not simulate closures or user edits.
+
+This synthetic fixture informed the investigation. It cannot independently validate generalization. A real correct candidate could have weaker evidence than a distractor and lose an alert. Validate alert recall on a separate consented dataset before broad use. No MiniLM or CLIP quality measurements were obtained.

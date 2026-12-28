@@ -36,3 +36,48 @@ Leaflet loaded tiles, zoomed and displayed a rounded pin. The pin was removed be
 During browser testing six HTTP connections were occupied while a report stalled. Background tabs now release their event stream and polling timer, covered by a Vitest lifecycle test. The successful walkthrough ran on a separate preview origin. The exact original multi-tab load has not been reproduced after the fix. Route keys were separated after repeated navigation left duplicate filters. Browser checks then found one filter panel on Explore and none on the review and custody screens.
 
 A local HTTP smoke run issued 100 GET requests to /api/public with four concurrent workers, using an empty public result. All returned 200. Median latency was 12.04 ms and p95 was 17.11 ms. This excludes populated search, uploads and inference. The measurement preceded the final streamed body guard. Regression tests cover oversized declared and streamed input, expired database sessions, redacted validation errors and a mocked SMTP TLS envelope.
+
+## Outstanding-task verification
+
+The full suite counts above are from the earlier cycle. This follow-up ran 22 selected tests and one additional PostgreSQL alert delivery test. All 23 passed. Run the following in backend with dependencies installed and TEST_DATABASE_URL set to a dedicated PostgreSQL test instance.
+
+```powershell
+python -m pytest -q test_matching.py test_workflow.py::test_smtp_configuration test_workflow.py::test_smtp_envelope_without_network test_workflow.py::test_recovery test_tenants.py::test_consent_and_redaction test_tenants.py::test_pages_and_events test_tenants.py::test_alert_suppression_preserves_browsable_matches
+python -m pytest -s -q load_check.py
+```
+
+The tests cover image sanitization from RGBA to 960 x 480 RGB JPEG, 192 local histogram values, cosine comparison, missing models, weight normalization, ties, incomparable evidence, delivery, claim recovery and scoped access. A separate API assertion confirmed that both results remained browsable while the weaker one generated no alert. Vite built 2,157 modules successfully. The earlier Vitest and SQLite suites were not repeated.
+
+### Pretrained readiness and SMTP
+
+Neither the project, standard user model caches nor configured overrides supplied the required weights. Both offline probes failed with OSError. The expected 384 MiniLM and 512 CLIP dimensions remain unverified here. From the root on a connected Windows machine run the following in PowerShell.
+
+```powershell
+.\scripts\setup-models.ps1
+.\scripts\setup-models.ps1 -Offline
+```
+
+This installs requirements-ai.txt, downloads both encoders, checks dimensions and distinct inputs, then runs the optional semantic API test. For an offline transfer use the complete exports described in [Windows setup](LOCAL_SETUP.md). Leave MATCH_ENGINE=local until checks pass. Back up data and stop writes before changing engines. Follow the reindex instructions there.
+
+No SMTP variables were configured. Mock tests verified rejection of missing settings, incomplete credentials and invalid ports before connection, TLS certificate verification, default port 465, optional login and the generic message. No external mail was sent. For delivery, configure SMTP_HOST and SMTP_FROM and provide SMTP_USER and SMTP_PASSWORD together if required. Use a verified consenting member with a new unread notification. Run python account_tools.py recipient@example.test --digest 2 from the configured backend, substituting the member and organization ID. Confirm inbox receipt and repeat to check duplicate suppression.
+
+### Local HTTP measurement
+
+The opt-in test starts Uvicorn on an ephemeral loopback port with 64 public synthetic reports in a disposable schema. Eight workers perform 16 warm-up reads then 800 timed GET requests, equally divided across first page, second page, found only and wallet category. It checks successful HTTP status, expected row counts and absence of photo and secret fields.
+
+The measured PostgreSQL run took 4.44 seconds, or 180.12 requests/s, with zero errors. Median latency was 39.04 ms, p95 was 83.20 ms and p99 was 119.94 ms. The test excludes writes, live inference, wide-area networking and sustained traffic. It measures this local setup only.
+
+### Accessibility
+
+Browser checks covered Tab from the theme switch to email and from email to password, Enter to open the report form, initial Close focus, map disclosure, keyboard panning, Enter to place a pin, keyboard removal and Escape to return focus to Report item. The accessibility tree exposed names for the workspace selector, icon controls, dialog, report fields, language selector and map. Pin removal initially lost focus. After correction, the picker retained focus and Escape restored the invoking button.
+
+Computed colour checks on the login form gave dark public-link contrast of 9.49:1 after correction from 2.63:1. Light and dark placeholder ratios were 6.01:1 and 7.92:1. Light and dark field boundaries measured 3.74:1 and 5.48:1. The light focus outline measured 6.86:1 against white. This was a targeted inspection without a live screen reader.
+
+### Manual voice acceptance checklist (pending)
+
+- [ ] Open localhost in a speech-capable browser with a working microphone. Use a fictional account and select Report item. Record browser version and permission state. Speech may go to a browser service.
+- [ ] Choose English (en-IN). Select Dictate description, grant microphone access and say "Blue bag near the library". Stop and confirm the text appears once and can be edited.
+- [ ] Choose Hindi (hi-IN). Repeat by saying "पुस्तकालय के पास नीला बैग". Verify the transcript, script and punctuation and confirm previously entered text is preserved.
+- [ ] Edit the transcript, submit a synthetic report and verify the saved description under My reports.
+- [ ] Deny permission and retry. Verify an error or fallback explanation, a usable text field and no unintended submission. Check Stop, cancellation and closing the dialog while listening.
+- [ ] In a browser without speech support verify the typed workflow. Record actual outcomes separately for both languages without capturing sensitive audio.
