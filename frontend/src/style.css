@@ -734,3 +734,67 @@ form[aria-busy="true"] button {
     padding: 18px;
   }
 }
+
+.org-select {
+  max-width: min(100%, 380px);
+  margin: 0;
+  font-weight: 600;
+}
+input[type="checkbox"] {
+  display: inline;
+  width: auto;
+  accent-color: #0d8277;
+  margin-right: 8px;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+aside {
+  overflow-y: auto;
+  gap: 22px;
+}
+aside nav {
+  gap: 3px;
+}
+aside nav a {
+  padding: 10px 12px;
+}
+@media (max-width: 850px) {
+  .shell nav {
+    display: flex;
+    overflow: auto;
+    justify-content: flex-start;
+  }
+  .shell nav a {
+    min-width: 82px;
+    flex: 1;
+  }
+  .shell aside {
+    overflow: visible;
+  }
+  .shell footer {
+    top: 10px;
+  }
+  .shell .work {
+    gap: 16px;
+  }
+  .org-select {
+    max-width: 65%;
+    font-size: 13px;
+  }
+  header .line {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 400px) {
+  .work header .line {
+    gap: 6px;
+  }
+  .work header .line button {
+    padding: 8px;
+  }
+  .row {
+    flex-wrap: wrap;
+  }
+}

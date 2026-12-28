@@ -1,4 +1,14 @@
 from typing import Literal
+import re
+
+
+def check_public_fields(*values):
+    if any(
+        re.search(r"@|https?://|(?:\d[ ().+~-]*){7}", value, re.I) for value in values
+    ):
+        raise ValueError("Keep contact details out of public fields")
+
+
 from fastapi import APIRouter, HTTPException, UploadFile, Response
 from pydantic import Field, HttpUrl, model_validator
 from sqlalchemy import select, func
@@ -40,6 +50,7 @@ class Profile(Form):
 
     @model_validator(mode="after")
     def valid(self):
+        check_public_fields(self.name, self.city)
         if self.kind not in TYPES:
             raise ValueError("Unknown organization type")
         return self

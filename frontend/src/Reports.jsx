@@ -13,11 +13,13 @@ import { api, message, visible } from "./api";
 import { Overview, Loading } from "./Overview";
 import { Submit, Modal } from "./common";
 
-function CampusMap({ items = [], pick, initial }) {
+import { Places } from "./Organizations";
+import { Voice } from "./Discovery";
+export function CampusMap({ items = [], pick, initial }) {
   const ref = useRef();
   useEffect(() => {
     const pins = items.filter((i) => i.lat != null);
-    const map = L.map(ref.current).setView([27.605, 77.594], 16);
+    const map = L.map(ref.current).setView([0, 0], 2);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution:
         '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -30,7 +32,12 @@ function CampusMap({ items = [], pick, initial }) {
       }).addTo(map);
     for (const p of pins) {
       const el = document.createElement("span");
-      el.textContent = p.kind + " · " + p.title + " · " + p.location;
+      el.textContent =
+        p.kind +
+        " · " +
+        p.title +
+        " · " +
+        (p.location || p.organization || "Approximate area");
       dot([p.lat, p.lng]).bindPopup(el);
     }
     if (pins.length)
@@ -58,7 +65,7 @@ function CampusMap({ items = [], pick, initial }) {
   }, [pick ? null : items]);
   return <div ref={ref} className="map" />;
 }
-export function NewReport({ close, refresh, original }) {
+export function NewReport({ close, refresh, original, places, org }) {
   const [pin, setPin] = useState(
       original?.lat != null ? { lat: original.lat, lng: original.lng } : null,
     ),
@@ -67,6 +74,7 @@ export function NewReport({ close, refresh, original }) {
     <Modal title={original ? "Edit report" : "Report an item"} close={close}>
       <Submit
         action={async ({ photo, remove_photo, ...data }) => {
+          data.place_id = Number(data.place_id) || null;
           const body = new FormData();
           body.append("details", JSON.stringify({ ...data, ...pin, kind }));
           if (photo.size) body.append("photo", photo);
@@ -131,8 +139,56 @@ export function NewReport({ close, refresh, original }) {
             />
           </label>
         </div>
+        <div className="pair">
+          <label>
+            Brand
+            <input name="brand" maxLength={80} defaultValue={original?.brand} />
+          </label>
+          <label>
+            Colour
+            <input
+              name="colour"
+              maxLength={50}
+              defaultValue={original?.colour}
+            />
+          </label>
+        </div>
         <label>
-          Public description
+          Visible distinctive features
+          <input
+            name="distinctive"
+            maxLength={240}
+            defaultValue={original?.distinctive}
+          />
+        </label>
+        <label>
+          Branch or location
+          <Places places={places} value={original?.place_id} />
+        </label>
+        <div className="pair">
+          <label>
+            Visibility
+            <select name="visibility" defaultValue={original?.visibility}>
+              <option value="organization">Organization members</option>
+              <option value="private">Private · only me</option>
+              {org.public && <option value="public">Public summary</option>}
+            </select>
+          </label>
+          <label>
+            Contact preference
+            <select name="contact" defaultValue={original?.contact}>
+              <option value="in-app">In app</option>
+              <option value="staff">Through staff</option>
+            </select>
+          </label>
+        </div>
+        <p>
+          Public summaries include category, brand, colour, date, organization
+          and a rounded pin. Do not enter personal details.
+        </p>
+        <Voice />
+        <label>
+          Item description
           <textarea
             name="description"
             defaultValue={original?.description}
@@ -147,9 +203,7 @@ export function NewReport({ close, refresh, original }) {
           <textarea
             name="secret"
             defaultValue={original?.secret}
-            minLength={8}
             maxLength={500}
-            required
             placeholder="A hidden mark or contents only the owner would know"
           />
         </label>
@@ -249,7 +303,17 @@ function Claim({ item, lostId, items, close, refresh }) {
     </Modal>
   );
 }
-export default function Reports({ items, mine, refresh, claims }) {
+export default function Reports({
+  items,
+  mine,
+  refresh,
+  claims,
+  places,
+  org,
+  totals,
+  filters,
+  updateFilters,
+}) {
   const [editing, setEditing] = useState(null);
   async function manage(report, withdraw) {
     const url = "/reports/" + report.id;
@@ -269,14 +333,18 @@ export default function Reports({ items, mine, refresh, claims }) {
       E(message(error));
     }
   }
-  const [query, Q] = useState(""),
-    [kind, K] = useState(""),
-    [map, M] = useState(false),
+  const [query, Q] = useState(filters.q || "");
+  const kind = filters.kind || "";
+  const K = (kind) => updateFilters({ kind });
+  useEffect(() => {
+    Q(filters.q || "");
+  }, [filters.q]);
+  const [map, M] = useState(false),
     [item, I] = useState(null),
     [selected, S] = useState(null),
     [results, R] = useState([]),
     [error, E] = useState("");
-  const show = visible(items, query, kind, mine);
+  const show = items;
   useEffect(() => {
     if (!selected) return;
     let active = true;
@@ -294,7 +362,7 @@ export default function Reports({ items, mine, refresh, claims }) {
   return (
     <>
       {!mine && !selected && (
-        <Overview items={items} filter={kind} onFilter={K} />
+        <Overview totals={totals} items={items} filter={kind} onFilter={K} />
       )}
       {selected ? (
         <div className="row panel">
@@ -316,15 +384,26 @@ export default function Reports({ items, mine, refresh, claims }) {
         </div>
       ) : (
         <div className="tools">
-          <label className="search">
-            <Search size={18} />
+          <form
+            className="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateFilters({ q: query });
+            }}
+          >
+            <button className="soft" aria-label="Search reports">
+              <Search size={18} />
+            </button>
             <input
               aria-label="Search"
               placeholder="Search items, categories or places"
               value={query}
-              onChange={(e) => Q(e.target.value)}
+              onChange={(e) => {
+                Q(e.target.value);
+                if (!e.target.value) updateFilters({ q: "" });
+              }}
             />
-          </label>
+          </form>
           <div className="tabs">
             {["", "lost", "found"].map((k) => (
               <button
@@ -345,7 +424,17 @@ export default function Reports({ items, mine, refresh, claims }) {
       )}
       {map && !selected && (
         <>
-          <CampusMap items={show} />
+          <CampusMap
+            items={[
+              ...show,
+              ...places.map((p) => ({
+                ...p,
+                kind: p.kind,
+                title: p.name,
+                location: org.name,
+              })),
+            ]}
+          />
           <p>Only reports with a pin appear on the map.</p>
         </>
       )}
@@ -381,9 +470,12 @@ export default function Reports({ items, mine, refresh, claims }) {
               </small>
               <h3>{r.title}</h3>
               <p>{r.description}</p>
+              <p>
+                {[r.brand, r.colour, r.distinctive].filter(Boolean).join(" · ")}
+              </p>
               <p className="line">
                 <MapPin size={16} />
-                {r.location}
+                {r.location || r.organization}
               </p>
               <p className="line">
                 <CalendarDays size={16} />
@@ -434,6 +526,11 @@ export default function Reports({ items, mine, refresh, claims }) {
                     </button>
                   </div>
                 </>
+              ) : r.external ? (
+                <p>
+                  Public match at {r.organization} · report #{r.id}. Contact the
+                  venue’s lost property desk.
+                </p>
               ) : r.kind === "found" ? (
                 claims.some((c) => c.found === r.id && !c.claimant) ? (
                   <b>Claim submitted</b>
@@ -451,6 +548,8 @@ export default function Reports({ items, mine, refresh, claims }) {
       </div>
       {editing && (
         <NewReport
+          places={places}
+          org={org}
           original={editing}
           close={() => setEditing(null)}
           refresh={refresh}

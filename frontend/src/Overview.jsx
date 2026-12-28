@@ -51,8 +51,8 @@ export function Loading({ label = "Opening LostLink" }) {
   );
 }
 
-export function Overview({ items, filter, onFilter }) {
-  const counts = overview(items);
+export function Overview({ items, filter, onFilter, totals }) {
+  const counts = totals || overview(items);
   return (
     <section aria-label="Report totals" className="totals">
       {[

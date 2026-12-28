@@ -126,6 +126,12 @@ def test_consent_and_redaction(isolated):
             ).status_code
             == 200
         )
+    assert (
+        submit(member, "lost", "public", brand="person@example.test").status_code == 422
+    )
+    assert (
+        submit(member, "found", "public", colour="+91 12345 67890").status_code == 422
+    )
     lost = submit(member, "lost", "public").json()["id"]
     found = submit(b, "found", "public", brand="Oak", colour="Blue").json()["id"]
     private = submit(a, "found", "private").json()["id"]
@@ -285,3 +291,28 @@ def test_concurrent_approvals(isolated):
         "approved",
         "rejected",
     ]
+
+
+def test_pages_and_events(isolated, monkeypatch):
+    import events, pytest
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(events, "Session", isolated)
+    platform, a, b, member = onboard(isolated)
+    org = int(a.headers["X-Organization"])
+    session = member.cookies["session"]
+    assert events.revision(session, org) == 0
+    with pytest.raises(HTTPException) as denied:
+        events.revision(session, int(b.headers["X-Organization"]))
+    assert denied.value.status_code == 403
+    lost = submit(member, "lost").json()["id"]
+    submit(a, "found")
+    submit(a, "found", "private")
+    assert member.get("/api/totals").json() == dict(lost=1, found=1, mine=1)
+    assert len(member.get("/api/reports?mine=true").json()) == 1
+    assert member.get("/api/reports?limit=1&offset=1").json()[0]["id"] == lost
+    assert events.revision(session, org) > 0
+    member.post("/api/logout")
+    with pytest.raises(HTTPException) as revoked:
+        events.revision(session, org)
+    assert revoked.value.status_code == 401

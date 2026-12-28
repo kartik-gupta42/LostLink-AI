@@ -58,7 +58,7 @@ export function Entry({ onAuth }) {
           <ThemeButton />
         </div>
         <div>
-          <span className="eyebrow">Campus lost &amp; found</span>
+          <span className="eyebrow">Lost &amp; found network</span>
           <h1>
             Find what
             <br />
@@ -66,7 +66,7 @@ export function Entry({ onAuth }) {
           </h1>
           <p>
             Report a missing item, compare possible matches and arrange a
-            verified pickup on campus.
+            verified pickup with your organization.
           </p>
         </div>
         <img src="/campus.svg" alt="" />
@@ -107,8 +107,8 @@ export function Entry({ onAuth }) {
               <h2>{newUser ? "Create your account" : "Welcome back"}</h2>
               <p>
                 {newUser
-                  ? "Use your university email to get started."
-                  : "Sign in to your campus account."}
+                  ? "Use your email to get started."
+                  : "Sign in to your LostLink account."}
               </p>
               <Submit
                 key={String(newUser)}
@@ -135,7 +135,7 @@ export function Entry({ onAuth }) {
                   <input
                     type="email"
                     name="email"
-                    placeholder="you@university.edu"
+                    placeholder="you@example.org"
                     required
                     autoComplete="email"
                   />
@@ -157,6 +157,7 @@ export function Entry({ onAuth }) {
                   <ArrowRight size={17} />
                 </button>
               </Submit>
+              <a href="/public">Browse public listings</a>
               <button className="plain" onClick={() => toggle(!newUser)}>
                 {newUser
                   ? "Already registered? Sign in"

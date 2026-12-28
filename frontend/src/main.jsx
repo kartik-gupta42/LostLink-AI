@@ -10,6 +10,9 @@ import {
 } from "react-router-dom";
 import {
   Compass,
+  Building2,
+  Globe,
+  ClipboardList,
   Files,
   BadgeCheck,
   QrCode,
@@ -20,6 +23,9 @@ import {
   Plus,
   RefreshCw,
 } from "lucide-react";
+import { Organizations, Platform, switchOrg } from "./Organizations";
+import Operations, { Lookup } from "./Operations";
+import { PublicSearch, Filters, Pager } from "./Discovery";
 import Profile from "./Profile";
 import { Entry, Brand } from "./common";
 import Reports, { NewReport } from "./Reports";
@@ -41,11 +47,67 @@ function Home() {
   const [settings, setSettings] = useState(false);
   const { pathname } = useLocation();
   const seq = useRef(0);
+  const [filters, F] = useState({}),
+    [page, P] = useState(0);
+  const tokenRoute = pathname.match(/^\/custody\/(\d+)\//);
+  const selected = tokenRoute?.[1] || sessionStorage.getItem("lostlink.org");
+  const listing = ["/", "/mine"].includes(pathname);
+  const params = listing
+    ? {
+        ...filters,
+        offset: page * 24,
+        limit: 25,
+        mine: pathname === "/mine",
+        explore: pathname === "/",
+      }
+    : {};
+  useEffect(() => {
+    P(0);
+    F({});
+  }, [pathname]);
+  useEffect(() => {
+    if (!user?.org_id) return;
+    const events = new EventSource("/api/events?workspace=" + user.org_id);
+    events.onmessage = () => refresh();
+    events.addEventListener("revoked", () => {
+      events.close();
+      refresh();
+    });
+    return () => events.close();
+  }, [user?.org_id, pathname, page, filters]);
+
   const refresh = useCallback(async () => {
     const id = ++seq.current;
     try {
       const me = (await api.get("/me")).data;
+      const directory = (await api.get("/organizations")).data;
+      const eligible = directory.organizations.filter(
+        (o) => o.accepted && o.status === "active",
+      );
+      const oid =
+        eligible.find((o) => o.id === Number(selected))?.id ||
+        eligible.find((o) => o.id === me.home)?.id ||
+        eligible[0]?.id;
+      if (!oid)
+        throw new Error("No active organization. Contact platform support.");
+      if (id !== seq.current) return;
+      api.defaults.headers.common["X-Organization"] = String(oid);
+      const workspace = (await api.get("/workspace")).data;
+      Object.assign(me, {
+        org_id: oid,
+        admin: workspace.admin,
+        role: workspace.role,
+        org: workspace,
+      });
       const keys = [
+        "organization",
+        "places",
+        "totals",
+        ...(me.admin ? ["members", "audit"] : []),
+        ...(me.platform && pathname === "/platform" ? ["platform"] : []),
+        ...(pathname === "/operations" && (me.admin || me.role === "staff")
+          ? ["operations"]
+          : []),
         "reports",
         "claims",
         "passports",
@@ -53,16 +115,30 @@ function Home() {
         ...(me.admin ? ["analytics"] : []),
       ];
       const entries = await Promise.all(
-        keys.map(async (k) => [k, (await api.get("/" + k)).data]),
+        keys.map(async (k) => [
+          k,
+          (
+            await api.get("/" + k, {
+              params:
+                k === "reports"
+                  ? params
+                  : k === "operations"
+                    ? { offset: page * 50 }
+                    : {},
+            })
+          ).data,
+        ]),
       );
       if (id === seq.current) {
-        D(Object.fromEntries(entries));
+        D({ ...Object.fromEntries(entries), organizations: directory });
         U(me);
         E("");
       }
     } catch (e) {
       if (id !== seq.current) return;
+      D(null);
       if (e.response?.status === 401) {
+        sessionStorage.removeItem("lostlink.org");
         U(null);
         D(null);
         E("");
@@ -70,7 +146,7 @@ function Home() {
         setSettings(false);
       } else E(message(e));
     }
-  }, []);
+  }, [page, filters, pathname]);
   useEffect(() => {
     refresh();
     const timer = setInterval(refresh, 30000);
@@ -108,6 +184,12 @@ function Home() {
     ],
     ["/tags", "QR passports", QrCode],
     ["/inbox", "Notifications", Bell],
+    ["/organizations", "Organizations", Building2],
+    ...(user.admin || user.role === "staff"
+      ? [["/operations", "Custody", ClipboardList]]
+      : []),
+    ...(user.platform ? [["/platform", "Platform", Globe]] : []),
+    ...(tokenRoute ? [[pathname, "Custody tag", ClipboardList]] : []),
   ];
   const active = nav.find((n) => n[0] === pathname);
   if (!active) return <Navigate to="/" replace />;
@@ -135,7 +217,7 @@ function Home() {
         </nav>
         <footer>
           <b>{user.name}</b>
-          <p>{user.admin ? "Administrator" : "Campus member"}</p>
+          <p>{user.role}</p>
           <button onClick={() => run(() => api.post("/logout"))}>
             <LogOut size={16} />
             Sign out
@@ -143,6 +225,23 @@ function Home() {
         </footer>
       </aside>
       <main className="work">
+        <div className="row">
+          <select
+            className="org-select"
+            aria-label="Active organization"
+            value={user.org_id}
+            onChange={(e) => switchOrg(e.target.value)}
+          >
+            {data.organizations.organizations
+              .filter((o) => o.accepted && o.status === "active")
+              .map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name} · {o.role}
+                </option>
+              ))}
+          </select>
+          <a href="/public">Public search</a>
+        </div>
         <header className="row">
           <div>
             <small>Lost &amp; found</small>
@@ -171,7 +270,7 @@ function Home() {
         {pathname === "/" && (
           <section className="hero">
             <div>
-              <small>Campus network</small>
+              <small>{user.org.name}</small>
               <h2>Lost something?</h2>
               <p>
                 Explore open reports or post yours to find possible matches.
@@ -180,14 +279,52 @@ function Home() {
             <img src="/campus.svg" alt="" />
           </section>
         )}
+        {pathname === "/organizations" && (
+          <Organizations data={data} user={user} refresh={refresh} />
+        )}
+        {pathname === "/platform" && data.platform && (
+          <Platform stats={data.platform} refresh={refresh} />
+        )}
+        {pathname === "/operations" && data.operations && (
+          <>
+            <Operations items={data.operations} user={user} refresh={refresh} />
+            <Pager
+              page={page}
+              change={P}
+              more={data.operations.length === 50}
+            />
+          </>
+        )}
+        {tokenRoute && <Lookup />}
+        {listing && (
+          <Filters
+            key={pathname}
+            places={data.places}
+            apply={(f) => {
+              F(f);
+              P(0);
+            }}
+          />
+        )}
         {["/", "/mine"].includes(pathname) && (
           <Reports
             key={pathname}
-            items={data.reports}
+            places={data.places}
+            org={user.org}
+            totals={data.totals}
+            filters={filters}
+            updateFilters={(values) => {
+              P(0);
+              F({ ...filters, ...values });
+            }}
+            items={data.reports.slice(0, 24)}
             mine={pathname === "/mine"}
             claims={data.claims}
             refresh={refresh}
           />
+        )}
+        {listing && (
+          <Pager page={page} change={P} more={data.reports.length > 24} />
         )}
         {pathname === "/claims" && (
           <Desk
@@ -197,7 +334,11 @@ function Home() {
           />
         )}
         {pathname === "/tags" && (
-          <Passports tags={data.passports} refresh={refresh} />
+          <Passports
+            oid={user.org_id}
+            tags={data.passports}
+            refresh={refresh}
+          />
         )}
         {pathname === "/inbox" && (
           <>
@@ -223,7 +364,14 @@ function Home() {
             close={() => setSettings(false)}
           />
         )}
-        {adding && <NewReport close={() => A(false)} refresh={refresh} />}
+        {adding && (
+          <NewReport
+            org={user.org}
+            places={data.places}
+            close={() => A(false)}
+            refresh={refresh}
+          />
+        )}
       </main>
     </div>
   );
@@ -231,6 +379,7 @@ function Home() {
 createRoot(document.getElementById("root")).render(
   <BrowserRouter>
     <Routes>
+      <Route path="/public" element={<PublicSearch />} />
       <Route path="/return/:token" element={<Entry />} />
       <Route
         path="*"

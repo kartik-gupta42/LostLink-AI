@@ -10,7 +10,7 @@ import {
 import { Submit } from "./common";
 import { api } from "./api";
 
-export function Passports({ tags, refresh }) {
+export function Passports({ tags, refresh, oid }) {
   return (
     <>
       <Submit
@@ -42,12 +42,15 @@ export function Passports({ tags, refresh }) {
         {tags.map((t) => (
           <article className="panel stack" key={t.id}>
             <h3>{t.label}</h3>
-            <img src={"/api/passports/" + t.id + "/qr"} alt="Recovery code" />
+            <img
+              src={"/api/passports/" + t.id + "/qr?workspace=" + oid}
+              alt="Recovery code"
+            />
             <a href={t.path} target="_blank" rel="noreferrer">
               Open finder page ↗
             </a>
             <a
-              href={"/api/passports/" + t.id + "/qr"}
+              href={"/api/passports/" + t.id + "/qr?workspace=" + oid}
               download={"lostlink-" + t.id + ".png"}
             >
               Download QR
@@ -83,6 +86,33 @@ export function Desk({ claims, analytics, refresh }) {
                 <p>{label}</p>
                 <h2>{value || 0}</h2>
               </div>
+            ))}
+          </div>
+          <div className="panel stack">
+            <h3>Recovery overview</h3>
+            <p>
+              {analytics.kinds.lost || 0} lost · {analytics.kinds.found || 0}{" "}
+              found ·{" "}
+              {analytics.recovery_rate == null
+                ? "No found items"
+                : analytics.recovery_rate + "% handed over"}
+            </p>
+            <p>
+              {Object.entries(analytics.claims)
+                .map(([k, v]) => v + " " + k)
+                .join(" · ")}
+            </p>
+            <h3>Location hotspots</h3>
+            {analytics.hotspots.map((h) => (
+              <p key={h.location}>
+                {h.location} · {h.count}
+              </p>
+            ))}
+            <h3>Monthly reports</h3>
+            {analytics.monthly.map((t) => (
+              <p key={t.month + t.kind}>
+                {t.month} · {t.kind} · {t.count}
+              </p>
             ))}
           </div>
           <div className="panel">
@@ -125,6 +155,33 @@ export function Desk({ claims, analytics, refresh }) {
               <p>Private check · {c.check}</p>
             </div>
           )}
+          {c.request && <p>Reviewer request · {c.request}</p>}
+          {c.supplement && <p>Response · {c.supplement}</p>}
+          {c.status === "pending" &&
+            ((c.evidence && !c.request) ||
+              (!c.evidence && c.request && !c.supplement)) && (
+              <Submit
+                action={async (d) => {
+                  await api.post("/claims/" + c.id + "/evidence", d);
+                  refresh();
+                }}
+              >
+                <label>
+                  {c.evidence
+                    ? "Ask for additional evidence"
+                    : "Private evidence response"}
+                  <textarea
+                    name="note"
+                    required
+                    minLength={5}
+                    maxLength={500}
+                  />
+                </label>
+                <button className="soft">
+                  {c.evidence ? "Request evidence" : "Send evidence"}
+                </button>
+              </Submit>
+            )}
           {c.note && <p>Decision · {c.note}</p>}
           {c.receipt && (
             <p>
