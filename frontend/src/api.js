@@ -29,3 +29,33 @@ export function overview(items) {
   }
   return counts;
 }
+
+// Background EventSources can consume all HTTP/1.1 connections in a browser.
+export function watchNotices(org, refresh, env = window) {
+  const doc = env.document;
+  let events, timer;
+  function stop() {
+    events?.close();
+    events = null;
+    env.clearInterval(timer);
+  }
+  function sync(event) {
+    stop();
+    if (doc.hidden) return;
+    if (event) refresh();
+    timer = env.setInterval(refresh, 30000);
+    if (!env.EventSource) return;
+    events = new env.EventSource("/api/events?workspace=" + org);
+    events.onmessage = refresh;
+    events.addEventListener("revoked", () => {
+      stop();
+      refresh();
+    });
+  }
+  doc.addEventListener("visibilitychange", sync);
+  sync();
+  return () => {
+    stop();
+    doc.removeEventListener("visibilitychange", sync);
+  };
+}

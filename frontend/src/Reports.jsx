@@ -54,7 +54,10 @@ export function CampusMap({ items = [], pick, initial }) {
       map.on("click", (e) => {
         marker?.remove();
         marker = dot(e.latlng);
-        pick({ lat: +e.latlng.lat.toFixed(3), lng: +e.latlng.lng.toFixed(3) });
+        pick({
+          lat: +e.latlng.lat.toFixed(3),
+          lng: +e.latlng.wrap().lng.toFixed(3),
+        });
       });
     const observer = new ResizeObserver(() => map.invalidateSize());
     observer.observe(ref.current);
@@ -63,7 +66,14 @@ export function CampusMap({ items = [], pick, initial }) {
       map.remove();
     };
   }, [pick ? null : items]);
-  return <div ref={ref} className="map" />;
+  return (
+    <div
+      ref={ref}
+      className="map"
+      role="region"
+      aria-label={pick ? "Approximate location picker" : "Report locations"}
+    />
+  );
 }
 export function NewReport({ close, refresh, original, places, org }) {
   const [pin, setPin] = useState(
@@ -90,6 +100,7 @@ export function NewReport({ close, refresh, original, places, org }) {
             {["lost", "found"].map((k) => (
               <button
                 type="button"
+                aria-pressed={kind === k}
                 className={kind === k ? "chosen" : ""}
                 key={k}
                 onClick={() => setKind(k)}
@@ -225,6 +236,11 @@ export function NewReport({ close, refresh, original, places, org }) {
             initial={pin}
             pick={setPin}
           />
+          <p role="status">
+            {pin
+              ? "Approximate pin: " + pin.lat + ", " + pin.lng
+              : "Use the location field above to skip the map."}
+          </p>
           {pin && (
             <button type="button" className="soft" onClick={() => setPin(null)}>
               Remove pin

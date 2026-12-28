@@ -30,3 +30,36 @@ it("counts only active campus and personal reports", async () => {
   });
   expect(overview([])).toEqual({ lost: 0, found: 0, mine: 0 });
 });
+
+import { watchNotices } from "./api";
+import { it as scenario, vi } from "vitest";
+scenario("hidden tabs release notice connections and refresh on return", () => {
+  const doc = new EventTarget(),
+    close = vi.fn(),
+    refresh = vi.fn();
+  const env = {
+    document: doc,
+    setInterval: vi.fn(),
+    clearInterval: vi.fn(),
+    EventSource: class {
+      constructor(url) {
+        expect(url).toBe("/api/events?workspace=3");
+      }
+      close() {
+        close();
+      }
+      addEventListener() {}
+    },
+  };
+  const cleanup = watchNotices(3, refresh, env);
+  doc.hidden = true;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  expect(close).toHaveBeenCalledTimes(1);
+  doc.hidden = false;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  cleanup();
+  doc.dispatchEvent(new Event("visibilitychange"));
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(env.setInterval).toHaveBeenCalledTimes(2);
+});

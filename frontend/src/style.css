@@ -798,3 +798,17 @@ aside nav a {
     flex-wrap: wrap;
   }
 }
+
+:focus-visible {
+  outline: 3px solid #008980;
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

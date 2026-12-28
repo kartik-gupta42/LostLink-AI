@@ -36,7 +36,7 @@ const Desk = React.lazy(() =>
 const Passports = React.lazy(() =>
   import("./Desk").then((m) => ({ default: m.Passports })),
 );
-import { api, message } from "./api";
+import { api, message, watchNotices } from "./api";
 import "./style.css";
 
 function Home() {
@@ -65,17 +65,6 @@ function Home() {
     P(0);
     F({});
   }, [pathname]);
-  useEffect(() => {
-    if (!user?.org_id) return;
-    const events = new EventSource("/api/events?workspace=" + user.org_id);
-    events.onmessage = () => refresh();
-    events.addEventListener("revoked", () => {
-      events.close();
-      refresh();
-    });
-    return () => events.close();
-  }, [user?.org_id, pathname, page, filters]);
-
   const refresh = useCallback(async () => {
     const id = ++seq.current;
     try {
@@ -149,9 +138,11 @@ function Home() {
   }, [page, filters, pathname]);
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, 30000);
-    return () => clearInterval(timer);
   }, [refresh]);
+  useEffect(() => {
+    if (!user?.org_id) return;
+    return watchNotices(user.org_id, refresh);
+  }, [user?.org_id, refresh]);
   if (user === null)
     return (
       <Entry
@@ -298,7 +289,7 @@ function Home() {
         {tokenRoute && <Lookup />}
         {listing && (
           <Filters
-            key={pathname}
+            key={"filters-" + pathname}
             places={data.places}
             apply={(f) => {
               F(f);
@@ -308,7 +299,7 @@ function Home() {
         )}
         {["/", "/mine"].includes(pathname) && (
           <Reports
-            key={pathname}
+            key={"reports-" + pathname}
             places={data.places}
             org={user.org}
             totals={data.totals}
