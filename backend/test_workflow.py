@@ -1,0 +1,140 @@
+import json
+import os
+import secrets
+from datetime import date
+
+import cv2
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
+
+os.environ.update(JWT_SECRET=secrets.token_hex(32), DATABASE_URL="sqlite://",
+                  MATCH_ENGINE="local", WEB_URL="http://localhost:5177")
+from main import app
+from db import database
+from schema_v1 import Base, User
+
+password = secrets.token_urlsafe(16)
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path):
+    url = os.getenv("TEST_DATABASE_URL")
+    schema = "test_" + secrets.token_hex(8)
+    if url:
+        root = create_engine(url)
+        with root.begin() as conn:
+            conn.execute(text(f"CREATE SCHEMA {schema}"))
+        engine = create_engine(url, connect_args={"options": f"-csearch_path={schema},public"})
+    else:
+        engine = create_engine(f"sqlite:///{tmp_path}/test.db")
+    factory = sessionmaker(engine, expire_on_commit=False)
+    Base.metadata.create_all(engine, checkfirst=False)
+
+    def override():
+        with factory() as session:
+            yield session
+    app.dependency_overrides[database] = override
+    yield factory
+    app.dependency_overrides.clear()
+    engine.dispose()
+    if url:
+        with root.begin() as conn:
+            conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+        root.dispose()
+
+
+def account(name, factory=None):
+    client = TestClient(app, headers={"X-LostLink": "1"})
+    res = client.post("/api/register", json=dict(name=name, email=name+"@campus.test", password=password))
+    assert res.status_code == 201, res.text
+    if factory:
+        with factory.begin() as db:
+            db.get(User, res.json()["id"]).admin = True
+    return client
+
+
+def report(client, kind, photo=True):
+    data = dict(kind=kind, title="Black wallet", category="Wallet", day=str(date.today()),
+                location="Library", description="Small black leather wallet", secret="Gold ring inside")
+    img = cv2.imencode(".png", np.zeros((64, 64, 3), np.uint8))[1].tobytes()
+    res = client.post("/api/reports", data={"details": json.dumps(data)},
+                      files={"photo": ("wallet.png", img)} if photo else None)
+    assert res.status_code == 201, res.text
+    assert "secret" not in res.json()
+    return res.json()["id"]
+
+
+def test_auth():
+    assert TestClient(app).post("/api/login").status_code == 403
+    client = account("Alice")
+    assert client.get("/api/analytics").status_code == 403
+    client.post("/api/logout")
+    assert client.get("/api/reports").status_code == 401
+    data = dict(email="alice@campus.test", password=password)
+    assert client.post("/api/login", json=data).status_code == 200
+    assert client.post("/api/login", json={**data, "password": password+"x"}).status_code == 401
+    assert client.post("/api/register", json=dict(**data, name="Alice")).status_code == 409
+
+
+def test_recovery(isolated):
+    owner, finder, other, admin = account("owner"), account("finder"), account("other"), account("admin", isolated)
+    lost, found = report(owner, "lost"), report(finder, "found")
+    assert owner.get(f"/api/reports/{found}/photo").headers["content-type"] == "image/jpeg"
+    path = f"/api/reports/{lost}/matches"
+    assert finder.get(path).status_code == 404
+    match = owner.get(path).json()[0]
+    assert match["score"] == 100 and match["id"] == found and match["reasons"]["image"] == 100
+    proof = dict(found=found, evidence="There is a gold ring inside")
+    assert finder.post("/api/claims", json=proof).status_code == 403
+    assert other.post("/api/claims", json=dict(**proof, lost=lost)).status_code == 403
+    cid = owner.post("/api/claims", json=dict(**proof, lost=lost)).json()["id"]
+    assert owner.post("/api/claims", json=proof).status_code == 409
+    assert finder.get("/api/claims").json() == []
+    assert admin.get("/api/claims").json()[0]["check"] == "Gold ring inside"
+    assert other.post("/api/claims", json=proof).status_code == 201
+    url = f"/api/claims/{cid}/decision"
+    def decide(action, who=admin):
+        return who.post(url, json=dict(action=action, note="Checked in person"))
+    assert decide("approve", owner).status_code == 403
+    assert decide("handover").status_code == 409
+    assert decide("approve").json()["status"] == "approved"
+    assert other.get("/api/claims").json()[0]["status"] == "rejected"
+    assert decide("handover").json()["status"] == "completed"
+    assert decide("handover").status_code == 409
+    assert admin.get("/api/analytics").json()["claims"]["completed"] == 1
+    assert owner.get("/api/reports").json()[0]["status"] == "recovered"
+    owner.post("/api/notices/read")
+    assert all(n["seen"] for n in owner.get("/api/notices").json())
+
+
+def test_qr():
+    owner, visitor = account("owner"), account("guest")
+    pid = owner.post("/api/passports", json={"label":"Keys"}).json()["id"]
+    url = f"/api/passports/{pid}"
+    assert visitor.delete(url).status_code == 404
+    img = cv2.imdecode(np.frombuffer(owner.get(url+"/qr").content, np.uint8), 0)
+    link = cv2.QRCodeDetector().detectAndDecode(img)[0]
+    assert link.startswith("http://localhost:5177/return/")
+    visitor.post("/api/logout")
+    path = "/api" + link.split("5177")[1]
+    assert visitor.post(path, json={"location":"Gate 2"}).json() == {"ok":True}
+    assert visitor.post(path, json={"location":"Gate 2"}).status_code == 429
+    assert "Gate 2" in owner.get("/api/notices").json()[0]["message"]
+    owner.delete(url)
+    assert visitor.post(path, json={"location":"Gate 2"}).status_code == 404
+
+
+def test_missing_image_and_rejection(isolated):
+    owner, finder, admin = account("owner"), account("finder"), account("admin", isolated)
+    lost, found = report(owner, "lost", False), report(finder, "found")
+    assert "image" not in owner.get(f"/api/reports/{lost}/matches").json()[0]["reasons"]
+    cid = owner.post("/api/claims", json=dict(found=found, evidence="Incorrect evidence")).json()["id"]
+    result = admin.post(f"/api/claims/{cid}/decision", json=dict(action="reject", note="Details differ"))
+    assert result.json()["status"] == "rejected"
+    assert all(r["status"] == "open" for r in finder.get("/api/reports").json())
+
+
+
