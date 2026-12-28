@@ -368,3 +368,24 @@ def test_alert_suppression_preserves_browsable_matches(isolated):
     assert len(owner.get("/api/notices").json()) == 1
     assert len(best.get("/api/notices").json()) == 1
     assert other.get("/api/notices").json() == []
+
+
+def test_reassigned_staff_claim_scope(isolated):
+    _, admin, other, staff = onboard(isolated)
+    west, east = [admin.post("/api/places", json={"kind": "Branch", "name": n}).json()["id"]
+                  for n in ("West", "East")]
+    lost = submit(staff, "lost", place_id=west).json()["id"]
+    found = submit(admin, "found", place_id=west).json()["id"]
+    nearby = submit(admin, "found", place_id=east).json()["id"]
+    proof = dict(found=found, lost=lost, evidence="Distinct zipper pull")
+    cid = staff.post("/api/claims", json=proof).json()["id"]
+    assert admin.post("/api/members", json=dict(
+        email="alex@campus.test", role="staff", place_id=east)).status_code == 200
+    assert staff.get("/api/claims").json() == []
+    assert staff.get(f"/api/reports/{lost}/edit").status_code == 404
+    assert staff.post("/api/claims", json={**proof, "found": nearby}).status_code == 403
+    assert staff.post(f"/api/claims/{cid}/evidence", json={"note":"Another detail"}).status_code == 404
+    assert staff.post(f"/api/operations/{found}/custody",
+                      json=dict(status="accepted",note="West desk")).status_code == 404
+    assert other.get("/api/claims").json() == []
+    assert admin.get("/api/claims").json()[0]["status"] == "pending"

@@ -7,7 +7,7 @@ from pydantic import Field
 from sqlalchemy import select, or_, func
 from sqlalchemy.exc import IntegrityError
 
-from auth import Actor, Admin, DB, Form
+from auth import Actor, Admin, DB, Form, claim_in_scope
 from reports import notify
 from models import Claim, Report, User
 from organizations_schema import Member, Custody
@@ -54,7 +54,7 @@ def claim(data: Proof, db: DB, user: Actor):
         (
             user.role == "staff"
             and user.assignment
-            and items[data.found].place_id != user.assignment
+            and any(r.place_id != user.assignment for r in items.values())
         )
         or items[data.found].visibility == "private"
         or items[data.found].author == user.id
@@ -89,6 +89,8 @@ def list_claims(db: DB, user: Actor):
         query = query.where(Claim.claimant == user.id)
     result = []
     for c in db.scalars(query):
+        if not claim_in_scope(db, c):
+            continue
         item = db.get(Report, c.found)
         row = dict(
             id=c.id,

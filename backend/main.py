@@ -4,6 +4,7 @@ from starlette.concurrency import run_in_threadpool
 from matching import inference_status
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import OperationalError, InterfaceError, TimeoutError as PoolTimeout
 
 import organizations, recovery, events
 import auth
@@ -47,6 +48,14 @@ class LimitBody:
 
 
 app.add_middleware(LimitBody)
+
+
+@app.exception_handler(OperationalError)
+@app.exception_handler(InterfaceError)
+@app.exception_handler(PoolTimeout)
+async def database_unavailable(request, exc):
+    # A failed commit may have an unknown outcome. Do not replay writes here.
+    return JSONResponse({"detail": "Database unavailable. Check status before retrying."}, 503)
 
 
 @app.exception_handler(RequestValidationError)

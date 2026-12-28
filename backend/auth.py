@@ -97,6 +97,18 @@ def superuser(user: Identity):
 Platform = Annotated[User, Depends(superuser)]
 
 
+def claim_in_scope(db, claim):
+    assigned = db.info.get("assigned")
+    if not assigned:
+        return True
+    from models import Report
+
+    return all(
+        db.get(Report, rid).place_id == assigned
+        for rid in (claim.found, claim.lost) if rid is not None
+    )
+
+
 def administrator(user: Actor):
     if not user.is_admin:
         raise HTTPException(403, "Administrator required")
@@ -209,6 +221,7 @@ def rename(data: Rename, user: Identity, db: DB):
 
 @router.post("/me/password")
 def change_password(data: PasswordChange, user: Identity, db: DB, response: Response):
+    throttle.check(("password-change", user.id), 5)
     db.refresh(user, with_for_update=True)
     try:
         hasher.verify(user.password, data.current)

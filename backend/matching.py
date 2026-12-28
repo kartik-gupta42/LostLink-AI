@@ -31,7 +31,7 @@ def clean_photo(raw):
             buf = io.BytesIO()
             photo.save(buf, "JPEG", quality=86)
             return buf.getvalue()
-    except (OSError, ValueError, Image.DecompressionBombError):
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         raise HTTPException(422, "Choose a valid JPEG, PNG or WebP up to 16 MP")
 
 
@@ -91,7 +91,7 @@ def encode(report):
                 if source.width * source.height > 16000000:
                     raise ValueError()
                 image = source.convert("RGB")
-        except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
             raise HTTPException(
                 422, "Unreadable report photo. Replace it before indexing."
             ) from exc

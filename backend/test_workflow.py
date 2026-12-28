@@ -16,7 +16,7 @@ from main import app
 from access import AccessBase
 from db import database
 from models import Base, User
-from organizations_schema import OrgBase, Member, Organization, seed
+from organizations_schema import OrgBase, Member, Organization, Place, seed
 
 password = secrets.token_urlsafe(16)
 
@@ -36,8 +36,10 @@ def isolated(tmp_path):
         engine = create_engine(f"sqlite:///{tmp_path}/test.db")
     factory = sessionmaker(engine, expire_on_commit=False)
     Organization.__table__.create(engine)
+    # Bind the reports FK to this test schema before public.places can resolve.
+    Place.__table__.create(engine)
     Base.metadata.create_all(engine, checkfirst=False)
-    OrgBase.metadata.create_all(engine, tables=[t for t in OrgBase.metadata.sorted_tables if t is not Organization.__table__], checkfirst=False)
+    OrgBase.metadata.create_all(engine, tables=[t for t in OrgBase.metadata.sorted_tables if t not in (Organization.__table__, Place.__table__)], checkfirst=False)
     with engine.begin() as connection:
         seed(connection, "Demo")
     AccessBase.metadata.create_all(engine, checkfirst=False)
@@ -394,3 +396,36 @@ def test_smtp_configuration(monkeypatch):
     client=transport.return_value.__enter__.return_value
     client.login.assert_called_once_with("tester",secret)
     assert secret not in str(client.send_message.call_args.args[0])
+
+
+def test_database_outage_and_next_request(isolated):
+    from sqlalchemy.exc import OperationalError
+
+    def unavailable():
+        raise OperationalError("SELECT 1", {}, Exception("sensitive connection detail"))
+    original = app.dependency_overrides[database]
+    client = TestClient(app)
+    app.dependency_overrides[database] = unavailable
+    try:
+        response = client.get("/api/health")
+        assert response.status_code == 503
+        assert "sensitive" not in response.text
+    finally:
+        app.dependency_overrides[database] = original
+    assert client.get("/api/health").json()["database"] == "online"
+
+
+def test_report_write_budget(isolated, monkeypatch):
+    from limits import throttle
+    import reports
+
+    client = account("budget")
+    uid = client.get("/api/me").json()["id"]
+    for _ in range(20):
+        throttle.check(("report-write", uid), 20)
+    monkeypatch.setattr(reports, "encode", lambda row: pytest.fail("over-budget inference"))
+    data = dict(kind="lost", title="Case", category="Other", day=str(date.today()),
+                location="Library", description="Blue fabric case")
+    result = client.post("/api/reports", data={"details":json.dumps(data)})
+    assert result.status_code == 429 and result.headers["Retry-After"] == "60"
+    assert client.get("/api/reports").json() == []

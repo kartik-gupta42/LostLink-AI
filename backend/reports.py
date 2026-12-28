@@ -6,6 +6,7 @@ from pydantic import Field, ValidationError, model_validator
 from sqlalchemy import select, or_
 
 from auth import Actor, DB, Form
+from limits import throttle
 from matching import alert_candidates, clean_photo, encode, compare, vector_available
 from models import Report, Notice, Claim
 from organizations_schema import Organization, Place, PlatformConfig
@@ -157,6 +158,7 @@ def create(
 ):
     data = parse_details(details)
     check_details(db, user, data)
+    throttle.check(("report-write", user.id), 20)
     raw = photo.file.read(5242881) if photo else None
     item = Report(
         org_id=user.org_id, **data.model_dump(), author=user.id, photo=clean_photo(raw)
@@ -224,6 +226,7 @@ def update_report(
 ):
     data = parse_details(details)
     check_details(db, user, data)
+    throttle.check(("report-write", user.id), 20)
     item = editable(db, user, rid, lock=True)
     if data.kind != item.kind:
         raise HTTPException(409, "Report type cannot change")

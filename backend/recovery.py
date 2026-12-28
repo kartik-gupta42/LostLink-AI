@@ -8,7 +8,7 @@ from pydantic import Field
 from sqlalchemy import select, or_, func
 from sqlalchemy.orm import defer
 
-from auth import DB, Actor, Admin, Form
+from auth import DB, Actor, Admin, Form, claim_in_scope
 from matching import compare, vector_available
 from models import Report, Claim
 from organizations_schema import Custody, Duplicate
@@ -139,7 +139,7 @@ def evidence(cid: int, data: Note, db: DB, user: Actor):
         .where(Claim.id == cid, Claim.org_id == user.org_id)
         .with_for_update()
     )
-    if not c or c.status != "pending":
+    if not c or c.status != "pending" or not claim_in_scope(db, c):
         raise HTTPException(404, "Pending claim required")
     if c.claimant == user.id and c.request and not c.supplement:
         c.supplement = data.note
