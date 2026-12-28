@@ -1,4 +1,7 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException
+from starlette.concurrency import run_in_threadpool
+from matching import inference_status
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 
@@ -8,7 +11,15 @@ import claims
 import passports
 import reports
 
-app = FastAPI(title="LostLink AI", version="1.0")
+
+@asynccontextmanager
+async def lifespan(app):
+    # Warm both encoders once before accepting writes. Health reads never run inference.
+    app.state.matching = await run_in_threadpool(inference_status)
+    yield
+
+
+app = FastAPI(title="LostLink AI", version="1.0", lifespan=lifespan)
 
 
 BODY_LIMIT = 6 * 1024**2
@@ -72,4 +83,8 @@ def health(db: auth.DB):
     from sqlalchemy import text
 
     db.execute(text("SELECT 1"))
-    return {"database": "online", "pgvector": reports.vector_available(db)}
+    return {
+        "database": "online",
+        "pgvector": reports.vector_available(db),
+        "matching": getattr(app.state, "matching", {"status": "not checked"}),
+    }

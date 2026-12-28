@@ -179,13 +179,72 @@ def test_location_ranking_and_fallback(monkeypatch):
 
 
 @pytest.mark.skipif(os.getenv("TEST_MODELS") != "1", reason="Requires cached model weights")
-def test_semantic_models(monkeypatch):
-    monkeypatch.setenv("MATCH_ENGINE", "semantic")
+def test_semantic_models(monkeypatch, isolated):
+    from models import Report
+    from reindex import reindex
+    from matching import models
+
     owner, finder = account("owner"), account("finder")
     lost = report(owner, "lost")
-    report(finder, "found")
-    row = owner.get(f"/api/reports/{lost}/matches").json()[0]
-    assert row["engine"] == "semantic" and row["reasons"]["image"] == 100
+    with isolated() as db:
+        before = db.get(Report, lost)
+        assert before.features["mode"] == "local"
+        fields = {c.name: getattr(before, c.name) for c in Report.__table__.columns
+                  if c.name != "features"}
+
+    monkeypatch.setenv("MATCH_ENGINE", "semantic")
+    with TestClient(app) as runtime:
+        status = runtime.get("/api/health").json()["matching"]
+        assert status["engine"] == "semantic"
+        assert status["text"]["dimensions"] == 384
+        assert status["image"]["dimensions"] == 512
+        with isolated.begin() as db:
+            assert reindex(db) == 1
+        found = report(finder, "found")
+        missing = report(finder, "found", False)
+        with isolated() as db:
+            original = db.get(Report, lost)
+            assert all(getattr(original, k) == v for k, v in fields.items())
+            for rid in (lost, found, missing):
+                features = db.get(Report, rid).features
+                assert features["mode"] == "semantic"
+                assert len(features["text"]) == 384
+                assert np.isclose(np.linalg.norm(features["text"]), 1)
+                if rid == missing:
+                    assert features["image"] is None
+                else:
+                    assert len(features["image"]) == 512
+                    assert np.isclose(np.linalg.norm(features["image"]), 1)
+        rows = {row["id"]: row for row in owner.get(f"/api/reports/{lost}/matches").json()}
+        assert rows[found]["engine"] == "semantic"
+        assert rows[found]["reasons"] == dict(text=100, image=100, date=100, location=100)
+        assert rows[found]["score"] == rows[missing]["score"] == 100
+        assert "image" not in rows[missing]["reasons"]
+        assert "Photo comparison unavailable" in rows[missing]["explanation"]
+        assert all("secret" not in row and "features" not in row for row in rows.values())
+        assert all(a is b for a, b in zip(models(), models()))
+
+
+def test_reindex_failure_rolls_back(isolated, monkeypatch):
+    import reindex
+    from models import Report
+
+    client = account("rollback")
+    ids = [report(client, "lost"), report(client, "found")]
+    with isolated() as db:
+        before = [db.get(Report, rid).features for rid in ids]
+
+    def fail_second(item):
+        if item.id == ids[1]:
+            raise ValueError("test indexing failure")
+        return {"mode": "incomplete"}
+
+    monkeypatch.setattr(reindex, "encode", fail_second)
+    with pytest.raises(ValueError, match="test indexing failure"):
+        with isolated.begin() as db:
+            reindex.reindex(db)
+    with isolated() as db:
+        assert [db.get(Report, rid).features for rid in ids] == before
 
 
 def test_report_edits_and_withdrawal():

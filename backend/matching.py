@@ -247,3 +247,30 @@ def alert_candidates(ranked, *, baseline=False):
             or not any(stronger(other) for _, other in eligible)
         ):
             yield row, result
+
+
+def inference_status():
+    """Run the same preprocessing and encoders as report submission on synthetic input."""
+    from types import SimpleNamespace
+
+    mode = os.getenv("MATCH_ENGINE", "local")
+    if mode == "local":
+        return {"engine": mode}
+    if mode != "semantic":
+        raise RuntimeError("Unknown MATCH_ENGINE")
+    sample = io.BytesIO()
+    Image.new("RGB", (96, 64), "navy").save(sample, "PNG")
+    features = encode(
+        SimpleNamespace(
+            title="Blue wallet",
+            category="Wallets",
+            description="Leather card holder",
+            photo=clean_photo(sample.getvalue()),
+        )
+    )
+    return {
+        "engine": features["mode"],
+        "startup_probe": "synthetic",
+        "text": {"model": TEXT_MODEL, "dimensions": len(features["text"])},
+        "image": {"model": IMAGE_MODEL, "dimensions": len(features["image"])},
+    }
