@@ -137,6 +137,8 @@ def candidates(db, report):
         )
         .options(defer(Report.photo))
     )
+    if db.info.get("assigned"):
+        query = query.where(Report.place_id == db.info["assigned"])
     others = [
         r for r, window in db.execute(query) if abs((report.day - r.day).days) <= window
     ]
@@ -189,7 +191,7 @@ def editable(db, user, rid, lock=False):
     report = db.scalar(query.with_for_update() if lock else query)
     if not report:
         raise HTTPException(404, "Report unavailable")
-    if report.status != "open":
+    if report.status != "open" or report.tag:
         raise HTTPException(409, "Only open reports can be changed")
     if db.scalar(
         select(Claim.id).where(
@@ -421,6 +423,7 @@ def photo(rid: int, db: DB, user: Actor):
     r = db.scalar(select(Report).where(Report.id == rid, Report.org_id == user.org_id))
     if (
         not r
+        or (user.role == "staff" and user.assignment and r.place_id != user.assignment)
         or not r.photo
         or (
             r.author != user.id

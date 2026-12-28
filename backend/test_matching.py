@@ -17,9 +17,20 @@ def offline(monkeypatch):
 
 
 def example(**changes):
-    values = dict(id=1, author="a", item="one", kind="lost", title="Black wallet",
-                  category="Wallets", description="Small leather wallet", location="Main Library",
-                  day=date(2026, 1, 1), lat=None, lng=None, photo=None)
+    values = dict(
+        id=1,
+        author="a",
+        item="one",
+        kind="lost",
+        title="Black wallet",
+        category="Wallets",
+        description="Small leather wallet",
+        location="Main Library",
+        day=date(2026, 1, 1),
+        lat=None,
+        lng=None,
+        photo=None,
+    )
     values.update(changes)
     report = SimpleNamespace(**values)
     report.features = encode(report)
@@ -29,12 +40,19 @@ def example(**changes):
 def scene(vertical=True):
     image = np.zeros((128, 128, 3), np.uint8)
     image[32:96, 48:80] = 255
-    return cv2.imencode(".png", image if vertical else image.transpose(1, 0, 2))[1].tobytes()
+    return cv2.imencode(".png", image if vertical else image.transpose(1, 0, 2))[
+        1
+    ].tobytes()
 
 
 def test_shared_color_does_not_trigger_alert():
     left = example(photo=scene())
-    right = example(title="USB drive", description="Metal storage stick", category="Other", photo=scene())
+    right = example(
+        title="USB drive",
+        description="Metal storage stick",
+        category="Other",
+        photo=scene(),
+    )
     result = compare(None, left, right, False)
     assert result["reasons"]["image"] == 100
     assert result["score"] < ALERT_THRESHOLD
@@ -68,6 +86,7 @@ def test_reject_invalid_embeddings(bad):
 def test_missing_model_never_silently_falls_back(monkeypatch):
     def unavailable():
         raise OSError("missing weights")
+
     monkeypatch.setattr("matching.models", unavailable)
     monkeypatch.setenv("MATCH_ENGINE", "semantic")
     with pytest.raises(HTTPException) as error:
@@ -84,8 +103,12 @@ def test_mixed_versions_need_reindex():
 
 
 def test_evaluation_denominators_and_ties():
-    rows = [example(), example(id=2, author="b", kind="found", item="two"),
-            example(id=3, author="c", kind="found"), example(id=4, item="missing")]
+    rows = [
+        example(),
+        example(id=2, author="b", kind="found", item="two"),
+        example(id=3, author="c", kind="found"),
+        example(id=4, item="missing"),
+    ]
     metrics = evaluate(rows)
     assert metrics["queries_with_match"] == 1 and metrics["queries"] == 2
     assert metrics["hit_at_1"] == 0 and metrics["hit_at_5"] == 1
@@ -100,8 +123,18 @@ def test_evaluation_input(tmp_path):
     row = vars(example()).copy()
     del row["features"], row["photo"]
     row["day"] = row["day"].isoformat()
-    path.write_text(json.dumps(row) + "\n" + json.dumps(dict(row, id=2, author="b", kind="found")))
+    path.write_text(
+        json.dumps(row) + "\n" + json.dumps(dict(row, id=2, author="b", kind="found"))
+    )
     assert evaluate(load_samples(path))["queries"] == 1
     path.write_text(json.dumps(dict(row, image="../private.jpg")))
     with pytest.raises(ValueError, match="inside"):
         load_samples(path)
+
+
+def test_modalities_with_missing_images():
+    rows = [example(), example(id=2, author="b", kind="found")]
+    assert evaluate(rows)["precision_at_5"] == 0.2
+    assert evaluate(rows, image_only=True)["recall_at_5"] == 0
+    assert evaluate(rows, text_only=True)["recall_at_5"] == 1
+    assert evaluate(rows)["false_positive_rate"] is None

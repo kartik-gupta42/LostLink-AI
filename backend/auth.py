@@ -1,5 +1,6 @@
 import os
 import secrets
+from limits import throttle
 from access import LoginSession
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
@@ -75,6 +76,7 @@ def scoped(
     user.is_admin = member.role in ("owner", "admin")
     user.assignment = member.place_id
     db.info["org"] = oid
+    db.info["assigned"] = member.place_id if member.role == "staff" else None
     return user
 
 
@@ -141,6 +143,7 @@ def start(user, response, db):
 
 @router.post("/register", status_code=201)
 def register(data: Registration, db: DB, response: Response):
+    throttle.check(("registration", data.email.lower()), 5)
     user = User(
         name=data.name.strip(),
         email=data.email.lower(),
@@ -159,6 +162,7 @@ def register(data: Registration, db: DB, response: Response):
 
 @router.post("/login")
 def login(data: Login, db: DB, response: Response):
+    throttle.check(("login", data.email.lower()), 10)
     user = db.scalar(
         select(User).where(User.email == data.email.lower()).with_for_update()
     )

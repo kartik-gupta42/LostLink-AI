@@ -23,6 +23,8 @@ password = secrets.token_urlsafe(16)
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path):
+    from limits import throttle
+    throttle.groups.clear()
     url = os.getenv("TEST_DATABASE_URL")
     schema = "test_" + secrets.token_hex(8)
     if url:

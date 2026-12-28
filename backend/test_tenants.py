@@ -163,3 +163,125 @@ def test_consent_and_redaction(isolated):
         == 200
     )
     assert platform.get("/api/public").json() == [] and member.get(path).json() == []
+
+
+def test_custody_and_evidence(isolated):
+    import cv2
+    import numpy as np
+
+    platform, a, b, owner = onboard(isolated)
+    finder = account("finder")
+    oid = a.headers["X-Organization"]
+    assert (
+        a.post(
+            "/api/members", json=dict(email="finder@campus.test", role="staff")
+        ).status_code
+        == 200
+    )
+    assert finder.post(f"/api/organizations/{oid}/accept").status_code == 200
+    finder.headers["X-Organization"] = oid
+    found = report(finder, "found")
+    base = f"/api/operations/{found}"
+    data = {"status": "accepted", "note": "Secure locker"}
+    assert owner.post(base + "/custody", json=data).status_code == 403
+    assert b.post(base + "/custody", json=data).status_code == 404
+    assert finder.post(base + "/custody", json=data).status_code == 200
+    assert (
+        finder.post(base + "/custody", json={**data, "status": "stored"}).status_code
+        == 200
+    )
+    assert finder.post(f"/api/reports/{found}/withdraw").status_code == 409
+    img = cv2.imdecode(np.frombuffer(a.get(base + "/qr").content, np.uint8), 0)
+    link = cv2.QRCodeDetector().detectAndDecode(img)[0]
+    assert f"/custody/{oid}/" in link
+    path = "/api/custody/" + link.split("/")[-1]
+    assert b.get(path).status_code == 404 and owner.get(path).status_code == 403
+    assert a.get(path).json()["status"] == "stored"
+    cid = owner.post(
+        "/api/claims", json=dict(found=found, evidence="Pocket with a ring")
+    ).json()["id"]
+    claim = f"/api/claims/{cid}"
+    assert b.post(claim + "/evidence", json=data).status_code in [404, 422]
+    assert (
+        a.post(claim + "/evidence", json=dict(note="Which metal?")).status_code == 200
+    )
+    decision = dict(action="approve", note="Proof accepted")
+    assert a.post(claim + "/decision", json=decision).status_code == 409
+    assert (
+        owner.post(claim + "/evidence", json=dict(note="Gold ring")).status_code == 200
+    )
+    assert a.post(claim + "/decision", json=decision).status_code == 200
+    assert (
+        a.post(
+            claim + "/decision", json=dict(action="handover", note="Owner collected")
+        ).status_code
+        == 200
+    )
+    assert a.get(path).json()["status"] == "handed over"
+    assert len(a.get(path).json()["events"]) == 3
+    assert a.get("/api/analytics").json()["recovery_rate"] == 100
+    assert not any(
+        e["action"].startswith("custody") for e in b.get("/api/audit").json()
+    )
+
+
+def test_duplicate_moderation(isolated):
+    _, a, b, m = onboard(isolated)
+    x, y, z = [report(m, "lost") for i in range(3)]
+    base = f"/api/operations/{x}"
+    assert a.get(base + "/similar").json()[0]["score"] == 100
+    assert b.get(base + "/similar").status_code == 404
+    assert a.post(base + f"/duplicates/{y}?action=merge").status_code == 200
+    assert a.post(base + f"/duplicates/{z}?action=dismiss").status_code == 200
+    assert a.get(base + "/similar").json() == []
+    assert a.post(base + "/moderate?action=hide").status_code == 200
+    assert a.post(base + "/moderate?action=restore").status_code == 200
+    assert "merged" in [r["status"] for r in m.get("/api/reports").json()]
+
+
+def test_throttle():
+    from limits import Throttle
+    import pytest
+    from fastapi import HTTPException
+
+    limiter = Throttle()
+    limiter.check("one", 1)
+    with pytest.raises(HTTPException) as exc:
+        limiter.check("one", 1)
+    assert exc.value.status_code == 429
+    limiter.check("two", 1)
+
+
+def test_concurrent_approvals(isolated):
+    import os
+    import pytest
+    from concurrent.futures import ThreadPoolExecutor
+
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("Requires PostgreSQL row locks")
+    finder, first, second = account("one"), account("two"), account("three")
+    reviewers = [account("reviewer1", isolated), account("reviewer2", isolated)]
+    found = report(finder, "found")
+    ids = [
+        client.post(
+            "/api/claims", json=dict(found=found, evidence="Evidence in person")
+        ).json()["id"]
+        for client in (first, second)
+    ]
+
+    def approve(i):
+        return (
+            reviewers[i]
+            .post(
+                f"/api/claims/{ids[i]}/decision",
+                json=dict(action="approve", note="Proof confirmed"),
+            )
+            .status_code
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(approve, [0, 1])) == [200, 409]
+    assert sorted(c["status"] for c in reviewers[0].get("/api/claims").json()) == [
+        "approved",
+        "rejected",
+    ]

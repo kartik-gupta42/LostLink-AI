@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from typing import Literal
+from limits import throttle
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
@@ -47,9 +48,15 @@ def lock_reports(db, found, lost):
 
 @router.post("/claims", status_code=201)
 def claim(data: Proof, db: DB, user: Actor):
+    throttle.check(("claim", user.id, user.org_id, data.found), 5)
     items = lock_reports(db, data.found, data.lost)
     if (
-        items[data.found].visibility == "private"
+        (
+            user.role == "staff"
+            and user.assignment
+            and items[data.found].place_id != user.assignment
+        )
+        or items[data.found].visibility == "private"
         or items[data.found].author == user.id
         or (data.lost is not None and items[data.lost].author != user.id)
     ):

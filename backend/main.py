@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-import organizations
+import organizations, recovery, events
 import auth
 import claims
 import passports
@@ -24,7 +24,7 @@ async def guard(request: Request, call_next):
     return response
 
 
-for module in (auth, organizations, reports, claims, passports):
+for module in (auth, organizations, reports, claims, passports, recovery, events):
     app.include_router(module.router, prefix="/api")
 
 
