@@ -273,6 +273,7 @@ def test_smtp_envelope_without_network(monkeypatch):
     monkeypatch.setenv("SMTP_FROM","sender@example.test")
     monkeypatch.setenv("SMTP_PORT","465")
     monkeypatch.delenv("SMTP_USER",raising=False)
+    monkeypatch.delenv("SMTP_PASSWORD",raising=False)
     deliver("reader@example.test")
     assert transport.call_args.args==("smtp.example.test",465)
     assert transport.call_args.kwargs["context"].verify_mode==ssl.CERT_REQUIRED
@@ -280,3 +281,30 @@ def test_smtp_envelope_without_network(monkeypatch):
     message=client.send_message.call_args.args[0]
     assert message["To"]=="reader@example.test"
     assert message.get_content().strip()=="Sign in to LostLink and open Notifications for updates."
+
+
+def test_smtp_configuration(monkeypatch):
+    from account_tools import deliver
+    from unittest.mock import MagicMock
+    transport=MagicMock()
+    monkeypatch.setattr("account_tools.smtplib.SMTP_SSL",transport)
+    for key in ("HOST","FROM","PORT","USER","PASSWORD"):
+        monkeypatch.delenv("SMTP_"+key,raising=False)
+    with pytest.raises(ValueError):
+        deliver("example@example.test")
+    monkeypatch.setenv("SMTP_HOST","mail.example.test")
+    monkeypatch.setenv("SMTP_FROM","sender@example.test")
+    monkeypatch.setenv("SMTP_USER","tester")
+    with pytest.raises(ValueError):
+        deliver("example@example.test")
+    secret=secrets.token_hex(24)
+    monkeypatch.setenv("SMTP_PASSWORD",secret)
+    monkeypatch.setenv("SMTP_PORT","65536")
+    with pytest.raises(ValueError):
+        deliver("example@example.test")
+    transport.assert_not_called()
+    monkeypatch.delenv("SMTP_PORT")
+    deliver("example@example.test")
+    client=transport.return_value.__enter__.return_value
+    client.login.assert_called_once_with("tester",secret)
+    assert secret not in str(client.send_message.call_args.args[0])

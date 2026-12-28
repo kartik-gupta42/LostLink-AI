@@ -40,19 +40,29 @@ def reset(db, email, password):
 
 
 def deliver(address):
+    host = os.getenv("SMTP_HOST", "").strip()
+    sender = os.getenv("SMTP_FROM", "").strip()
+    user, password = os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD")
+    if not host or not sender or bool(user) != bool(password):
+        raise ValueError(
+            "Set SMTP_HOST and SMTP_FROM. Supply SMTP_USER and SMTP_PASSWORD together."
+        )
+    raw = os.getenv("SMTP_PORT", "465")
+    if not raw.isdecimal() or len(raw) > 5 or not 1 <= int(raw) <= 65535:
+        raise ValueError("SMTP_PORT must be between 1 and 65535")
     message = EmailMessage()
-    message["From"] = os.environ["SMTP_FROM"]
+    message["From"] = sender
     message["To"] = address
     message["Subject"] = "New LostLink notifications"
     message.set_content("Sign in to LostLink and open Notifications for updates.")
     with smtplib.SMTP_SSL(
-        os.environ["SMTP_HOST"],
-        int(os.getenv("SMTP_PORT", "465")),
+        host,
+        int(raw),
         timeout=10,
         context=ssl.create_default_context(),
     ) as smtp:
-        if os.getenv("SMTP_USER"):
-            smtp.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
+        if user:
+            smtp.login(user, password)
         smtp.send_message(message)
 
 
