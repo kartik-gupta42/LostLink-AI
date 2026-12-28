@@ -6,7 +6,7 @@ from pydantic import Field, ValidationError, model_validator
 from sqlalchemy import select, or_
 
 from auth import Actor, DB, Form
-from matching import ALERT_THRESHOLD, clean_photo, encode, compare, vector_available
+from matching import alert_candidates, clean_photo, encode, compare, vector_available
 from models import Report, Notice, Claim
 from organizations_schema import Organization, Place, PlatformConfig
 from organizations import audit, place, check_public_fields
@@ -165,17 +165,15 @@ def create(
     db.add(item)
     db.flush()
     audit(db, user, "report.created", item.id)
-    for other, result in (
-        candidates(db, item)[:5] if item.visibility != "private" else []
-    ):
-        if result["score"] >= ALERT_THRESHOLD:
-            for owner, target in [(other.author, other), (user.id, item)]:
-                notify(
-                    db,
-                    owner,
-                    f"Possible match for {target.title} - {result['score']}% similarity",
-                    target.org_id,
-                )
+    ranked = candidates(db, item) if item.visibility != "private" else []
+    for other, result in alert_candidates(ranked):
+        for owner, target in [(other.author, other), (user.id, item)]:
+            notify(
+                db,
+                owner,
+                f"Possible match for {target.title} - {result['score']}% similarity",
+                target.org_id,
+            )
     db.commit()
     return public(item, user)
 

@@ -12,7 +12,7 @@ from typing import Literal
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from matching import ALERT_THRESHOLD, clean_photo, compare, encode
+from matching import alert_candidates, ALERT_THRESHOLD, clean_photo, compare, encode
 
 
 class Sample(BaseModel):
@@ -66,7 +66,7 @@ def load_samples(path):
     return reports
 
 
-def evaluate(reports, text_only=False, image_only=False):
+def evaluate(reports, text_only=False, image_only=False, *, baseline=False):
     start = perf_counter()
     recall = []
     precision = []
@@ -79,10 +79,12 @@ def evaluate(reports, text_only=False, image_only=False):
     alerts = false_alerts = 0
     for query in lost:
         scored = []
+        comparisons = {}
         for r in found:
             if r.author == query.author:
                 continue
             result = compare(None, query, r, False)
+            comparisons[r.id] = result
             score = result["reasons"]["text"] if text_only else result["score"]
             if image_only:
                 score = result["reasons"].get("image")
@@ -100,10 +102,13 @@ def evaluate(reports, text_only=False, image_only=False):
         )
         if rank:
             ranks.append(rank)
-        for score, candidate in scored[:5]:
-            if score >= ALERT_THRESHOLD:
-                alerts += 1
-                false_alerts += int(candidate.item != query.item)
+        if text_only or image_only:
+            selected = [r for score, r in scored[:5] if score >= ALERT_THRESHOLD]
+        else:
+            pairs = [(r, comparisons[r.id]) for _, r in scored[:5]]
+            selected = [r for r, _ in alert_candidates(pairs, baseline=baseline)]
+        alerts += len(selected)
+        false_alerts += sum(r.item != query.item for r in selected)
     if not recall:
         raise ValueError("No eligible positive pairs. Check item and author labels.")
     return {
@@ -122,6 +127,22 @@ def evaluate(reports, text_only=False, image_only=False):
         "false_alerts": false_alerts,
         "false_alert_share": false_alerts / alerts if alerts else None,
     }
+
+
+def arrival_replay(reports):
+    """Treat input order as arrival order. Count pairs, not individual inbox entries."""
+    counts = {key: dict(correct=0, incorrect=0) for key in ("baseline", "filtered")}
+    for index, query in enumerate(reports):
+        pairs = [
+            (r, compare(None, query, r, False))
+            for r in reports[:index]
+            if r.kind != query.kind and r.author != query.author
+        ]
+        pairs.sort(key=lambda pair: (-pair[1]["score"], pair[0].id))
+        for key, values in counts.items():
+            for r, _ in alert_candidates(pairs, baseline=key == "baseline"):
+                values["correct" if r.item == query.item else "incorrect"] += 1
+    return counts
 
 
 def generate_fixture(folder):
@@ -199,7 +220,10 @@ if __name__ == "__main__":
                 "source": args.source,
                 "encoding": timing,
                 "fixture": "shapes-v1" if not args.dataset else "provided",
+                "combined_baseline": evaluate(reports, baseline=True),
                 "combined": evaluate(reports),
+                "arrival_order": arrival_replay(reports),
+                "reverse_order": arrival_replay(reports[::-1]),
                 "image_only": evaluate(reports, image_only=True),
                 "text_only": evaluate(reports, text_only=True),
             },

@@ -220,3 +220,30 @@ def compare(db, left, right, pg):
         engine=a["mode"],
         explanation=notes,
     )
+
+
+def alert_candidates(ranked, *, baseline=False):
+    """Filter only outbound alerts. Never remove a result from the match list."""
+    eligible = [
+        (row, result)
+        for row, result in ranked[:5]
+        if result["score"] >= ALERT_THRESHOLD
+    ]
+    for row, result in eligible:
+        signals = result["reasons"]
+
+        def stronger(alternative):
+            evidence = alternative["reasons"]
+            return (
+                alternative["score"] > result["score"]
+                and evidence.keys() == signals.keys()
+                and evidence["text"] > signals["text"]
+                and all(evidence[k] >= value for k, value in signals.items())
+            )
+
+        if (
+            baseline
+            or result["engine"] != "local"
+            or not any(stronger(other) for _, other in eligible)
+        ):
+            yield row, result

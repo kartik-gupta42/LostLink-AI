@@ -145,6 +145,12 @@ def test_synthetic_benchmark(tmp_path):
 
     reports = load_samples(generate_fixture(tmp_path))
     result = evaluate(reports)
+    baseline = evaluate(reports,baseline=True)
+    for key in ("precision_at_5","recall_at_5","hit_at_1","mean_reciprocal_rank"):
+        assert result[key]==baseline[key]
+    assert baseline["alerts"]==84 and baseline["false_alerts"]==56
+    assert result["false_alerts"]<baseline["false_alerts"]
+    assert result["alerts"]-result["false_alerts"]==28
     assert result["queries"] == 32 and result["queries_with_match"] == 28
     assert all(r.encode_ms >= 0 for r in reports)
     assert result["false_positive_rate"] == result["false_alerts"] / (32 * 32 - 28)
@@ -161,3 +167,47 @@ def test_renormalized_weights():
     assert compare(None, a, b, False)["score"] == round(100 * 50 / 65)
     a, b = example(photo=scene()), example(location="elsewhere", photo=scene())
     assert compare(None, a, b, False)["score"] == 85
+
+
+def test_alert_filter_requires_comparable_clear_evidence():
+    from matching import alert_candidates
+
+    def pair(name, score, text, place=80, image=None):
+        reasons = dict(text=text, location=place, date=100)
+        if image is not None:
+            reasons["image"] = image
+        return name, dict(score=score, reasons=reasons, engine="local")
+
+    rows = [
+        pair("best", 90, 95),
+        pair("tie", 90, 80),
+        pair("nearby", 80, 70, 100),
+        pair("photo", 77, 70, image=50),
+        pair("weaker", 70, 60),
+    ]
+    assert [r for r, _ in alert_candidates(rows)] == ["best", "tie", "nearby", "photo"]
+    assert len(list(alert_candidates(rows, baseline=True))) == 5
+    assert list(alert_candidates([pair("low", 54, 60)])) == []
+    assert len(rows) == 5
+    for _, result in rows:
+        result["engine"] = "semantic"
+    assert len(list(alert_candidates(rows))) == 5
+
+
+def test_image_preprocessing_and_local_cosine():
+    from matching import clean_photo, similarity
+    from PIL import Image
+    from io import BytesIO
+
+    src = BytesIO()
+    Image.new("RGBA", (1600, 800), (0, 140, 255, 200)).save(src, "PNG")
+    raw = clean_photo(src.getvalue())
+    with Image.open(BytesIO(raw)) as image:
+        assert (
+            image.mode == "RGB" and image.size == (960, 480) and image.format == "JPEG"
+        )
+    vector = example(photo=raw).features["image"]
+    assert len(vector) == 192 and similarity(
+        None, vector, vector, False
+    ) == pytest.approx(1)
+    assert similarity(None, [1, 0], [0, 1], False) == 0
