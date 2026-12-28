@@ -8,6 +8,7 @@ class Throttle:
     def __init__(self):
         self.groups = OrderedDict()
         self.lock = Lock()
+        self.blocked = 0
 
     def check(self, key, maximum, seconds=60):
         now = monotonic()
@@ -19,6 +20,7 @@ class Throttle:
             while times and times[0] <= now - seconds:
                 times.popleft()
             if len(times) >= maximum:
+                self.blocked += 1
                 raise HTTPException(
                     429,
                     "Too many requests. Try again later.",

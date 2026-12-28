@@ -316,3 +316,42 @@ def test_pages_and_events(isolated, monkeypatch):
     with pytest.raises(HTTPException) as revoked:
         events.revision(session, org)
     assert revoked.value.status_code == 401
+
+
+def test_operator_workflows(isolated):
+    import secrets
+    import pytest
+    from account_tools import reset, digest
+    from models import Notice
+
+    platform, a, b, member = onboard(isolated)
+    org = int(a.headers["X-Organization"])
+    email = "alex@campus.test"
+    uid = member.get("/api/me").json()["id"]
+    sent = []
+    with isolated.begin() as db:
+        db.add(Notice(org_id=org, recipient=uid, message="Private report"))
+    with isolated.begin() as db:
+        assert digest(db, email, org, sent.append)
+    with isolated.begin() as db:
+        assert not digest(db, email, org, sent.append)
+        with pytest.raises(ValueError):
+            digest(db, email, int(b.headers["X-Organization"]), sent.append)
+    assert sent == [email]
+    password = secrets.token_urlsafe(20)
+    with isolated.begin() as db:
+        reset(db, email, password)
+    assert member.get("/api/me").status_code == 401
+    assert (
+        member.post("/api/login", json=dict(email=email, password=password)).status_code
+        == 200
+    )
+    for n in range(11):
+        response = member.post(
+            "/api/login", json=dict(email="unknown@example.test", password=password)
+        )
+    assert response.status_code == 429
+    stats = platform.get("/api/platform").json()
+    assert (
+        stats["throttled"] >= 1 and stats["handovers"] == [] and stats["reporters"] == 0
+    )

@@ -17,6 +17,7 @@ from auth import Actor, Admin, DB, Form, Identity, Platform
 from models import User, Report, Claim, Notice
 from organizations_schema import Audit, Member, Organization, Place, PlatformConfig
 from matching import clean_photo
+from limits import throttle
 
 router = APIRouter()
 TYPES = [
@@ -302,6 +303,13 @@ def history(db: DB, user: Admin):
 
 @router.get("/platform")
 def platform(db: DB, user: Platform):
+    month = func.substr(Claim.handed_at.cast(__import__("sqlalchemy").String), 1, 7)
+    recoveries = (
+        select(month, func.count())
+        .where(Claim.status == "completed")
+        .group_by(month)
+        .order_by(month)
+    )
     config = db.get(PlatformConfig, 1)
     counts = dict(
         db.execute(select(Report.org_id, func.count()).group_by(Report.org_id)).all()
@@ -323,6 +331,9 @@ def platform(db: DB, user: Platform):
         registration=config.registration,
         public_search=config.public_search,
         activity=trends(db, None),
+        handovers=[dict(month=m, count=n) for m, n in db.execute(recoveries)],
+        reporters=db.scalar(select(func.count(func.distinct(Report.author)))),
+        throttled=throttle.blocked,
         alerts=[
             dict(action=a.action, org=a.org_id, created=a.created)
             for a in db.scalars(

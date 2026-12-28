@@ -100,7 +100,7 @@ def list_claims(db: DB, user: Actor):
             created=c.created,
             handed_at=c.handed_at,
             receipt=c.receipt,
-            request=c.request,
+            request=c.request if user.id != item.author else None,
             supplement=c.supplement if user.id == c.claimant else None,
         )
         if user.is_admin and user.id not in (c.claimant, item.author):

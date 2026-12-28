@@ -130,9 +130,11 @@ def compare(db, left, right, pg):
     else:
         notes.append("Photo comparison unavailable")
     if left.lat is not None and right.lat is not None:
-        delta = (left.lng - right.lng + 180) % 360 - 180
-        meters = 111320 * hypot(left.lat - right.lat, delta
-                                * cos(radians((left.lat + right.lat) / 2)))
+        digits = 2 if getattr(left,"org_id",None)!=getattr(right,"org_id",None) else 3
+        lat1,lat2,lon1,lon2 = [round(v,digits) for v in (left.lat,right.lat,left.lng,right.lng)]
+        delta = (lon1 - lon2 + 180) % 360 - 180
+        meters = 111320 * hypot(lat1 - lat2, delta
+                                * cos(radians((lat1 + lat2) / 2)))
         factors["location"] = exp(-meters / 500)
         notes.append(f"Pins about {round(meters)} m apart")
     else:

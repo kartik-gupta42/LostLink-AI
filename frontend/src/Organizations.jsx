@@ -337,6 +337,7 @@ export function Platform({ stats, refresh }) {
           Active: stats.statuses.active || 0,
           Suspended: stats.statuses.suspended || 0,
           Users: stats.users,
+          "Unique reporters": stats.reporters,
           Reports: stats.reports,
           Handovers: stats.recovered,
         }).map(([name, count]) => (
@@ -417,7 +418,14 @@ export function Platform({ stats, refresh }) {
             {t.month} · {t.kind} · {t.count}
           </p>
         ))}
+        <h3>Completed handovers by month</h3>
+        {stats.handovers.map((t) => (
+          <p key={t.month}>
+            {t.month} · {t.count}
+          </p>
+        ))}
         <h3>Moderation and security events</h3>
+        <p>{stats.throttled} requests rate limited since API startup</p>
         {stats.alerts.map((a, i) => (
           <p key={i}>
             {a.action} · organization #{a.org} ·{" "}
