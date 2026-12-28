@@ -7,14 +7,15 @@ from typing import Annotated
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi import APIRouter, Header, Query, Cookie, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from db import database
-from schema_v1 import User
+from models import User
+from organizations_schema import Member, Organization
 
 DB = Annotated[Session, Depends(database)]
 key = os.environ["JWT_SECRET"]
@@ -39,8 +40,12 @@ class Registration(Login):
 
 def current(db: DB, session: str | None = Cookie(None)):
     try:
-        payload = jwt.decode(session or "", key, algorithms=["HS256"],
-                             options={"require": ["sub", "exp", "jti"]})
+        payload = jwt.decode(
+            session or "",
+            key,
+            algorithms=["HS256"],
+            options={"require": ["sub", "exp", "jti"]},
+        )
         user = db.get(User, int(payload["sub"]))
         active = db.get(LoginSession, payload["jti"])
         if user and active and active.user_id == user.id:
@@ -50,11 +55,43 @@ def current(db: DB, session: str | None = Cookie(None)):
     raise HTTPException(401, "Please sign in")
 
 
-Actor = Annotated[User, Depends(current)]
+Identity = Annotated[User, Depends(current)]
+
+
+def scoped(
+    db: DB,
+    user: Identity,
+    x_organization: int | None = Header(None),
+    workspace: int | None = Query(None),
+):
+    if x_organization and workspace and x_organization != workspace:
+        raise HTTPException(403, "Conflicting workspace selection")
+    oid = x_organization or workspace or user.home
+    member = db.get(Member, (oid, user.id))
+    org = db.get(Organization, oid)
+    if not member or not member.accepted or not org or org.status != "active":
+        raise HTTPException(403, "Active membership required")
+    user.org_id, user.role, user.org = oid, member.role, org
+    user.is_admin = member.role in ("owner", "admin")
+    user.assignment = member.place_id
+    db.info["org"] = oid
+    return user
+
+
+Actor = Annotated[User, Depends(scoped)]
+
+
+def superuser(user: Identity):
+    if not user.platform:
+        raise HTTPException(403, "Platform administrator required")
+    return user
+
+
+Platform = Annotated[User, Depends(superuser)]
 
 
 def administrator(user: Actor):
-    if not user.admin:
+    if not user.is_admin:
         raise HTTPException(403, "Administrator required")
     return user
 
@@ -63,8 +100,27 @@ Admin = Annotated[User, Depends(administrator)]
 
 
 @router.get("/me")
-def profile(user: Actor):
-    return dict(id=user.id, name=user.name, email=user.email, admin=user.admin)
+def profile(user: Identity):
+    return dict(
+        id=user.id,
+        name=user.name,
+        email=user.email,
+        home=user.home,
+        platform=user.platform,
+    )
+
+
+@router.get("/workspace")
+def workspace_info(user: Actor):
+    return dict(
+        id=user.org_id,
+        name=user.org.name,
+        role=user.role,
+        admin=user.is_admin,
+        public=user.org.public,
+        share=user.org.share,
+        window=user.org.window,
+    )
 
 
 def start(user, response, db):
@@ -74,21 +130,28 @@ def start(user, response, db):
     db.execute(delete(LoginSession).where(LoginSession.expires <= now))
     db.add(LoginSession(id=identifier, user_id=user.id, expires=expires))
     db.commit()
-    token = jwt.encode({"sub": str(user.id), "exp": expires, "jti": identifier}, key, algorithm="HS256")
-    response.set_cookie("session", token, httponly=True, samesite="strict",
-                        max_age=14400, path="/api")
+    token = jwt.encode(
+        {"sub": str(user.id), "exp": expires, "jti": identifier}, key, algorithm="HS256"
+    )
+    response.set_cookie(
+        "session", token, httponly=True, samesite="strict", max_age=14400, path="/api"
+    )
     return profile(user)
 
 
 @router.post("/register", status_code=201)
 def register(data: Registration, db: DB, response: Response):
-    user = User(name=data.name.strip(), email=data.email.lower(),
-                password=hasher.hash(data.password))
+    user = User(
+        name=data.name.strip(),
+        email=data.email.lower(),
+        password=hasher.hash(data.password),
+    )
     if len(user.name) < 2:
         raise HTTPException(422, "Enter your name")
     db.add(user)
     try:
         db.flush()
+        db.add(Member(org_id=user.home, user_id=user.id, role="member", accepted=True))
         return start(user, response, db)
     except IntegrityError:
         raise HTTPException(409, "Email already registered")
@@ -96,7 +159,9 @@ def register(data: Registration, db: DB, response: Response):
 
 @router.post("/login")
 def login(data: Login, db: DB, response: Response):
-    user = db.scalar(select(User).where(User.email == data.email.lower()).with_for_update())
+    user = db.scalar(
+        select(User).where(User.email == data.email.lower()).with_for_update()
+    )
     try:
         if user and hasher.verify(user.password, data.password):
             return start(user, response, db)
@@ -117,7 +182,6 @@ def logout(response: Response, db: DB, session: str | None = Cookie(None)):
     return {"ok": True}
 
 
-
 class Rename(Form):
     name: str = Field(min_length=2, max_length=60)
 
@@ -128,14 +192,14 @@ class PasswordChange(BaseModel):
 
 
 @router.patch("/me")
-def rename(data: Rename, user: Actor, db: DB):
+def rename(data: Rename, user: Identity, db: DB):
     user.name = data.name
     db.commit()
     return profile(user)
 
 
 @router.post("/me/password")
-def change_password(data: PasswordChange, user: Actor, db: DB, response: Response):
+def change_password(data: PasswordChange, user: Identity, db: DB, response: Response):
     db.refresh(user, with_for_update=True)
     try:
         hasher.verify(user.password, data.current)
@@ -149,7 +213,7 @@ def change_password(data: PasswordChange, user: Actor, db: DB, response: Respons
 
 
 @router.post("/me/sign-out-all")
-def revoke_all(user: Actor, db: DB, response: Response):
+def revoke_all(user: Identity, db: DB, response: Response):
     db.refresh(user, with_for_update=True)
     db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
     db.commit()

@@ -1,6 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+import organizations
 import auth
 import claims
 import passports
@@ -23,7 +24,7 @@ async def guard(request: Request, call_next):
     return response
 
 
-for module in (auth, reports, claims, passports):
+for module in (auth, organizations, reports, claims, passports):
     app.include_router(module.router, prefix="/api")
 
 
@@ -32,4 +33,3 @@ def health(db: auth.DB):
     from sqlalchemy import text
     db.execute(text("SELECT 1"))
     return {"database": "online", "pgvector": reports.vector_available(db)}
-

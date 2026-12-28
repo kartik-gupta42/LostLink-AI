@@ -66,6 +66,7 @@ def edge_profile(rgb):
 
 def encode(report):
     title = f"{report.title} {report.category} {report.description}"
+    title += " " + " ".join(getattr(report,k,"") or "" for k in ("brand","colour","distinctive"))
     image = Image.open(io.BytesIO(report.photo)) if report.photo else None
     mode = os.getenv("MATCH_ENGINE", "local")
     visual = None
@@ -135,11 +136,20 @@ def compare(db, left, right, pg):
         factors["location"] = exp(-meters / 500)
         notes.append(f"Pins about {round(meters)} m apart")
     else:
-        place = phrase(left.location)
+        place = phrase(left.location) if getattr(left,"org_id",None)==getattr(right,"org_id",None) else ""
         factors["location"] = float(bool(place) and place == phrase(right.location))
         notes.append("Same place name" if factors["location"] else "Different place names")
     weights = dict(text=40, image=35, date=10, location=15)
     total = sum(weights[k] * v for k, v in factors.items()) / sum(weights[k] for k in factors)
+    for attr in ("brand", "colour"):
+        first, second = [phrase(getattr(obj,attr,"") or "") for obj in (left,right)]
+        if not first or not second:
+            notes.append(attr.capitalize()+" missing")
+        elif first == second:
+            notes.append("Same "+attr)
+        else:
+            total *= 0.85
+            notes.append("Different "+attr+" reduced the score")
     categories = {phrase(left.category), phrase(right.category)}
     if len(categories) > 1 and not categories.intersection({"", "other"}):
         total *= 0.65
@@ -149,4 +159,3 @@ def compare(db, left, right, pg):
         notes.append("Limited text overlap limits the score to 49% or less")
     return dict(score=round(total * 100), reasons={k: round(v * 100) for k, v in factors.items()},
                 engine=a["mode"], explanation=notes)
-

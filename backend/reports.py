@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, UploadFile, Form as FieldData, Response
@@ -7,7 +7,12 @@ from sqlalchemy import select, or_
 
 from auth import Actor, DB, Form
 from matching import ALERT_THRESHOLD, clean_photo, encode, compare, vector_available
-from schema_v1 import Report, Notice, Claim
+from models import Report, Notice, Claim
+from organizations_schema import Organization, Place, PlatformConfig
+from organizations import audit, place
+from sqlalchemy.orm import defer
+from sqlalchemy import func, and_
+from fastapi import Query
 
 router = APIRouter()
 
@@ -18,7 +23,13 @@ class Details(Form):
     category: str = Field(min_length=2, max_length=40)
     description: str = Field(min_length=5, max_length=800)
     location: str = Field(min_length=2, max_length=100)
-    secret: str = Field(min_length=8, max_length=500)
+    secret: str = Field("", max_length=500)
+    brand: str = Field("", max_length=80)
+    colour: str = Field("", max_length=50)
+    distinctive: str = Field("", max_length=240)
+    contact: Literal["in-app", "staff"] = "in-app"
+    visibility: Literal["organization", "public", "private"] = "organization"
+    place_id: int | None = None
     lat: float | None = Field(None, ge=-90, le=90)
     lng: float | None = Field(None, ge=-180, le=180)
     day: date
@@ -27,40 +38,138 @@ class Details(Form):
     def validate_details(self):
         if (self.lat is None) != (self.lng is None) or self.day > date.today():
             raise ValueError("Check coordinates and event date")
+        if self.lat is not None:
+            self.lat, self.lng = round(self.lat, 3), round(self.lng, 3)
         return self
 
 
+def check_details(db, user, data):
+    place(db, user.org_id, data.place_id)
+    if data.visibility == "public" and not user.org.public:
+        raise HTTPException(403, "Public reporting is disabled")
+    if user.role == "staff" and user.assignment and data.place_id != user.assignment:
+        raise HTTPException(403, "Use your assigned location")
+
+
 def public(report, user):
-    keys = ("id", "kind", "title", "category", "description", "location", "lat",
-            "lng", "day", "status")
-    return dict(**{k: getattr(report, k) for k in keys}, mine=report.author == user.id,
-                photo=f"/api/reports/{report.id}/photo" if report.photo else None)
+    keys = (
+        "id",
+        "kind",
+        "title",
+        "category",
+        "description",
+        "location",
+        "lat",
+        "lng",
+        "day",
+        "status",
+    )
+    if not user or user.org_id != report.org_id:
+        return dict(
+            id=report.id,
+            org_id=report.org_id,
+            kind=report.kind,
+            category=report.category,
+            title=report.category,
+            day=report.day,
+            colour=report.colour,
+            brand=report.brand,
+            status=report.status,
+            external=True,
+            lat=round(report.lat, 2) if report.lat is not None else None,
+            lng=round(report.lng, 2) if report.lng is not None else None,
+        )
+    keys += (
+        "brand",
+        "colour",
+        "distinctive",
+        "visibility",
+        "place_id",
+        "org_id",
+        "custody",
+        "contact",
+    )
+    return dict(
+        **{k: getattr(report, k) for k in keys},
+        mine=report.author == user.id,
+        photo=f"/api/reports/{report.id}/photo?workspace={report.org_id}"
+        if report.photo
+        else None,
+    )
 
 
-def notify(db, recipient, message):
-    db.add(Notice(recipient=recipient, message=message))
+def notify(db, recipient, message, oid=None):
+    db.add(Notice(org_id=oid or db.info["org"], recipient=recipient, message=message))
 
 
 def candidates(db, report):
-    others = db.scalars(select(Report).where(
-        Report.author != report.author, Report.kind != report.kind, Report.status == "open"))
+    org = db.get(Organization, report.org_id)
+    scope = Report.org_id == report.org_id
+    if (
+        report.visibility == "public"
+        and org.public
+        and org.share
+        and db.get(PlatformConfig, 1).public_search
+    ):
+        scope = or_(
+            scope,
+            and_(
+                Report.visibility == "public",
+                Organization.public,
+                Organization.share,
+                Organization.status == "active",
+            ),
+        )
+    query = (
+        select(Report, Organization.window)
+        .join(Organization, Organization.id == Report.org_id)
+        .where(
+            scope,
+            Report.visibility != "private",
+            Report.author != report.author,
+            Report.kind != report.kind,
+            Report.status == "open",
+            Report.day.between(
+                report.day
+                - timedelta(days=min(org.window, report.day.toordinal() - 1)),
+                report.day + timedelta(days=org.window),
+            ),
+        )
+        .options(defer(Report.photo))
+    )
+    others = [
+        r for r, window in db.execute(query) if abs((report.day - r.day).days) <= window
+    ]
     pg = vector_available(db)
     pairs = [(other, compare(db, report, other, pg)) for other in others]
     return sorted(pairs, key=lambda pair: (-pair[1]["score"], pair[0].id))
 
 
 @router.post("/reports", status_code=201)
-def create(db: DB, user: Actor, details: str = FieldData(), photo: UploadFile | None = None):
+def create(
+    db: DB, user: Actor, details: str = FieldData(), photo: UploadFile | None = None
+):
     data = parse_details(details)
+    check_details(db, user, data)
     raw = photo.file.read(5242881) if photo else None
-    item = Report(**data.model_dump(), author=user.id, photo=clean_photo(raw))
+    item = Report(
+        org_id=user.org_id, **data.model_dump(), author=user.id, photo=clean_photo(raw)
+    )
     item.features = encode(item)
     db.add(item)
     db.flush()
-    for other, result in candidates(db, item)[:5]:
+    audit(db, user, "report.created", item.id)
+    for other, result in (
+        candidates(db, item)[:5] if item.visibility != "private" else []
+    ):
         if result["score"] >= ALERT_THRESHOLD:
             for owner, target in [(other.author, other), (user.id, item)]:
-                notify(db, owner, f"Possible match for {target.title} - {result['score']}% similarity")
+                notify(
+                    db,
+                    owner,
+                    f"Possible match for {target.title} - {result['score']}% similarity",
+                    target.org_id,
+                )
     db.commit()
     return public(item, user)
 
@@ -74,15 +183,23 @@ def parse_details(details):
 
 
 def editable(db, user, rid, lock=False):
-    query = select(Report).where(Report.id == rid, Report.author == user.id)
+    query = select(Report).where(
+        Report.id == rid, Report.org_id == user.org_id, Report.author == user.id
+    )
     report = db.scalar(query.with_for_update() if lock else query)
     if not report:
         raise HTTPException(404, "Report unavailable")
     if report.status != "open":
         raise HTTPException(409, "Only open reports can be changed")
-    if db.scalar(select(Claim.id).where(
-            or_(Claim.found == rid, Claim.lost == rid), Claim.status.in_(["pending", "approved"]))):
-        raise HTTPException(409, "This report has an active claim. Please wait for review.")
+    if db.scalar(
+        select(Claim.id).where(
+            or_(Claim.found == rid, Claim.lost == rid),
+            Claim.status.in_(["pending", "approved"]),
+        )
+    ):
+        raise HTTPException(
+            409, "This report has an active claim. Please wait for review."
+        )
     return report
 
 
@@ -93,9 +210,16 @@ def edit_details(rid: int, db: DB, user: Actor):
 
 
 @router.put("/reports/{rid}")
-def update_report(rid: int, db: DB, user: Actor, details: str = FieldData(),
-                  photo: UploadFile | None = None, remove_photo: bool = FieldData(False)):
+def update_report(
+    rid: int,
+    db: DB,
+    user: Actor,
+    details: str = FieldData(),
+    photo: UploadFile | None = None,
+    remove_photo: bool = FieldData(False),
+):
     data = parse_details(details)
+    check_details(db, user, data)
     item = editable(db, user, rid, lock=True)
     if data.kind != item.kind:
         raise HTTPException(409, "Report type cannot change")
@@ -108,6 +232,7 @@ def update_report(rid: int, db: DB, user: Actor, details: str = FieldData(),
     for field, value in data.model_dump().items():
         setattr(item, field, value)
     item.features = encode(item)
+    audit(db, user, "report.updated", rid)
     db.commit()
     return public(item, user)
 
@@ -116,42 +241,225 @@ def update_report(rid: int, db: DB, user: Actor, details: str = FieldData(),
 def withdraw(rid: int, db: DB, user: Actor):
     item = editable(db, user, rid, lock=True)
     item.status = "withdrawn"
+    audit(db, user, "report.withdrawn", rid)
     db.commit()
     return public(item, user)
 
 
+def search(
+    db,
+    user,
+    q,
+    category,
+    brand,
+    colour,
+    location,
+    kind,
+    status,
+    start,
+    end,
+    place_id,
+    country,
+    city,
+    org_id,
+    offset,
+    limit,
+):
+    query = (
+        select(Report)
+        .join(Organization, Organization.id == Report.org_id)
+        .options(defer(Report.features), defer(Report.secret))
+    )
+    if user:
+        query = query.where(
+            Report.org_id == user.org_id,
+            or_(
+                Report.author == user.id,
+                and_(Report.visibility != "private", Report.status == "open"),
+            ),
+        )
+        if user.role == "staff" and user.assignment:
+            query = query.where(Report.place_id == user.assignment)
+    else:
+        if not db.get(PlatformConfig, 1).public_search:
+            return []
+        query = query.where(
+            Organization.public,
+            Organization.status == "active",
+            Report.visibility == "public",
+            Report.status == "open",
+        )
+        if org_id:
+            query = query.where(Report.org_id == org_id)
+    if q:
+        fields = [Report.category, Report.colour, Report.brand]
+        if user:
+            fields += [
+                Report.title,
+                Report.description,
+                Report.location,
+                Report.distinctive,
+            ]
+        query = query.where(or_(*(f.icontains(q, autoescape=True) for f in fields)))
+    for column, value in [
+        (Report.category, category),
+        (Report.brand, brand),
+        (Report.colour, colour),
+        (Organization.profile["country"].as_string(), country),
+        (Organization.profile["city"].as_string(), city),
+    ]:
+        if value:
+            query = query.where(column.icontains(value, autoescape=True))
+    if location and user:
+        query = query.where(Report.location.icontains(location, autoescape=True))
+    if kind:
+        query = query.where(Report.kind == kind)
+    if status:
+        query = query.where(Report.status == status)
+    if start:
+        query = query.where(Report.day >= start)
+    if end:
+        query = query.where(Report.day <= end)
+    if place_id and user:
+        place(db, user.org_id, place_id)
+        descendants = {place_id}
+        for child, parent in db.execute(
+            select(Place.id, Place.parent)
+            .where(Place.org_id == user.org_id)
+            .order_by(Place.id)
+        ):
+            if parent in descendants:
+                descendants.add(child)
+        query = query.where(Report.place_id.in_(descendants))
+    return [
+        public(r, user)
+        for r in db.scalars(
+            query.order_by(Report.id.desc()).offset(offset).limit(limit)
+        )
+    ]
+
+
 @router.get("/reports")
-def reports(db: DB, user: Actor):
-    return [public(r, user) for r in db.scalars(select(Report).where(
-        (Report.status == "open") | (Report.author == user.id)).order_by(Report.id.desc()))]
+def reports(
+    db: DB,
+    user: Actor,
+    q: str = "",
+    category: str = "",
+    brand: str = "",
+    colour: str = "",
+    location: str = "",
+    kind: str = "",
+    status: str = "",
+    start: date | None = None,
+    end: date | None = None,
+    place_id: int | None = None,
+    country: str = "",
+    city: str = "",
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+):
+    return search(
+        db,
+        user,
+        q,
+        category,
+        brand,
+        colour,
+        location,
+        kind,
+        status,
+        start,
+        end,
+        place_id,
+        country,
+        city,
+        None,
+        offset,
+        limit,
+    )
+
+
+@router.get("/public")
+def listings(
+    db: DB,
+    q: str = "",
+    category: str = "",
+    brand: str = "",
+    colour: str = "",
+    kind: str = "",
+    start: date | None = None,
+    end: date | None = None,
+    country: str = "",
+    city: str = "",
+    org_id: int | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+):
+    return search(
+        db,
+        None,
+        q,
+        category,
+        brand,
+        colour,
+        "",
+        kind,
+        "open",
+        start,
+        end,
+        None,
+        country,
+        city,
+        org_id,
+        offset,
+        limit,
+    )
 
 
 @router.get("/reports/{rid}/photo")
 def photo(rid: int, db: DB, user: Actor):
-    r = db.get(Report, rid)
-    if not r or not r.photo or (r.status != "open" and r.author != user.id and not user.admin):
+    r = db.scalar(select(Report).where(Report.id == rid, Report.org_id == user.org_id))
+    if (
+        not r
+        or not r.photo
+        or (
+            r.author != user.id
+            and (
+                r.visibility == "private" or (r.status != "open" and not user.is_admin)
+            )
+        )
+    ):
         raise HTTPException(404, "Image unavailable")
     return Response(r.photo, media_type="image/jpeg")
 
 
 @router.get("/reports/{rid}/matches")
 def matches(rid: int, db: DB, user: Actor):
-    r = db.get(Report, rid)
+    r = db.scalar(select(Report).where(Report.id == rid, Report.org_id == user.org_id))
     if not r or r.author != user.id or r.status != "open":
         raise HTTPException(404, "Open report required")
-    return [dict(**public(other, user), **result) for other, result in candidates(db, r)[:10]]
+    return [
+        dict(**public(other, user), **result)
+        for other, result in candidates(db, r)[:10]
+    ]
 
 
 @router.get("/notices")
 def inbox(db: DB, user: Actor):
-    return [dict(id=n.id, message=n.message, seen=n.seen, created=n.created)
-            for n in db.scalars(select(Notice).where(Notice.recipient == user.id)
-                                .order_by(Notice.id.desc()))]
+    return [
+        dict(id=n.id, message=n.message, seen=n.seen, created=n.created)
+        for n in db.scalars(
+            select(Notice)
+            .where(Notice.org_id == user.org_id, Notice.recipient == user.id)
+            .order_by(Notice.id.desc())
+        )
+    ]
 
 
 @router.post("/notices/read")
 def read(db: DB, user: Actor):
-    db.query(Notice).filter_by(recipient=user.id).update({"seen": True})
+    db.query(Notice).filter_by(org_id=user.org_id, recipient=user.id).update(
+        {"seen": True}
+    )
     db.commit()
     return {"ok": True}
-

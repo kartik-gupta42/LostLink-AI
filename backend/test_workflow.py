@@ -15,7 +15,8 @@ os.environ.update(JWT_SECRET=secrets.token_hex(32), DATABASE_URL="sqlite://",
 from main import app
 from access import AccessBase
 from db import database
-from schema_v1 import Base, User
+from models import Base, User
+from organizations_schema import OrgBase, Member, Organization, seed
 
 password = secrets.token_urlsafe(16)
 
@@ -32,7 +33,11 @@ def isolated(tmp_path):
     else:
         engine = create_engine(f"sqlite:///{tmp_path}/test.db")
     factory = sessionmaker(engine, expire_on_commit=False)
+    Organization.__table__.create(engine)
     Base.metadata.create_all(engine, checkfirst=False)
+    OrgBase.metadata.create_all(engine, tables=[t for t in OrgBase.metadata.sorted_tables if t is not Organization.__table__], checkfirst=False)
+    with engine.begin() as connection:
+        seed(connection, "Demo")
     AccessBase.metadata.create_all(engine, checkfirst=False)
 
     def override():
@@ -54,7 +59,7 @@ def account(name, factory=None):
     assert res.status_code == 201, res.text
     if factory:
         with factory.begin() as db:
-            db.get(User, res.json()["id"]).admin = True
+            db.get(Member, (2, res.json()["id"])).role = "admin"
     return client
 
 
