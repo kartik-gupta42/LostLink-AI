@@ -66,11 +66,15 @@ def ping(token: str, data: Sighting, db: DB):
     if not p:
         raise HTTPException(404, "Invalid or revoked tag")
     now = datetime.now(timezone.utc)
-    if p.last_ping and (now - p.last_ping.astimezone(timezone.utc)).total_seconds() < 60:
+    previous = p.last_ping
+    if previous and previous.tzinfo is None:  # SQLite drops the UTC offset
+        previous = previous.replace(tzinfo=timezone.utc)
+    if previous and (now - previous).total_seconds() < 60:
         raise HTTPException(429, "Recently sent. Please wait one minute.")
     p.last_ping = now
     notify(db, p.owner, f"QR scan · {p.label} · finder reports {data.location}")
     db.commit()
     return {"ok": True}
+
 
 

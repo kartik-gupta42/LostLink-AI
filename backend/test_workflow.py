@@ -138,3 +138,42 @@ def test_missing_image_and_rejection(isolated):
 
 
 
+
+
+def test_validation_and_privacy(isolated):
+    owner = account("owner")
+    finder = account("finder", isolated)
+    data = dict(kind="found", title="Scarf", category="Clothes", description="Green wool",
+                location="Hall", day=str(date.today()), secret="Blue stitching")
+    assert finder.post("/api/reports", data={"details":json.dumps(data)},
+                       files={"photo":("fake.png", b"invalid")}).status_code == 422
+    assert finder.post("/api/reports", data={"details":json.dumps(dict(**data, lat=200))}).status_code == 422
+    found = report(finder, "found")
+    cid = owner.post("/api/claims", json=dict(found=found, evidence="Hidden red pocket")).json()["id"]
+    assert "evidence" not in finder.get("/api/claims").json()[0]
+    assert finder.post(f"/api/claims/{cid}/decision",
+                       json=dict(action="approve", note="Attempt to self-review")).status_code == 403
+
+
+def test_location_ranking_and_fallback(monkeypatch):
+    owner, finder = account("owner"), account("finder")
+    lost = report(owner, "lost", False)
+    near = report(finder, "found", False)
+    data = dict(kind="found", title="Purple umbrella", category="Other", description="Bright violet",
+                location="East gate", day=str(date.today()), secret="Bent handle")
+    assert finder.post("/api/reports", data={"details":json.dumps(data)}).status_code == 201
+    url = f"/api/reports/{lost}/matches"
+    rows = owner.get(url).json()
+    assert rows[0]["id"] == near and rows[0]["score"] > rows[1]["score"]
+    monkeypatch.setenv("PGVECTOR", "off")
+    assert owner.get(url).json() == rows
+
+
+@pytest.mark.skipif(os.getenv("TEST_MODELS") != "1", reason="Optional model download")
+def test_semantic_models(monkeypatch):
+    monkeypatch.setenv("MATCH_ENGINE", "semantic")
+    owner, finder = account("owner"), account("finder")
+    lost = report(owner, "lost")
+    report(finder, "found")
+    row = owner.get(f"/api/reports/{lost}/matches").json()[0]
+    assert row["engine"] == "semantic" and row["reasons"]["image"] == 100
