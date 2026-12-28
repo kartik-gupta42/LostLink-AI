@@ -243,3 +243,40 @@ def test_profile_and_session_revocation():
     assert second.post("/api/login", json=credentials).status_code == 200
     assert first.post("/api/me/sign-out-all").status_code == 200
     assert all(c.get("/api/me").status_code == 401 for c in (first,second))
+
+def test_session_expiry_and_private_validation(isolated):
+    from access import LoginSession
+    from datetime import datetime,timezone,timedelta
+    client = account("Expiry")
+    invalid=client.post("/api/login",json=dict(email="expiry@campus.test",password="private"))
+    assert invalid.status_code==422 and "private" not in invalid.text
+    with isolated.begin() as db:
+        db.query(LoginSession).update({LoginSession.expires:datetime.now(timezone.utc)-timedelta(minutes=1)})
+    assert client.get("/api/me").status_code==401
+
+
+def test_streamed_limit():
+    from main import BODY_LIMIT
+    client = TestClient(app,headers={"X-LostLink":"1","Content-Type":"application/json"})
+    response=client.post("/api/login",content=iter([b" " * BODY_LIMIT,b"{}"]))
+    assert response.status_code==413
+    assert client.post("/api/login",content=b" "*(BODY_LIMIT+1)).status_code==413
+
+
+def test_smtp_envelope_without_network(monkeypatch):
+    from account_tools import deliver
+    from unittest.mock import MagicMock
+    import ssl
+    transport=MagicMock()
+    monkeypatch.setattr("account_tools.smtplib.SMTP_SSL",transport)
+    monkeypatch.setenv("SMTP_HOST","smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM","sender@example.test")
+    monkeypatch.setenv("SMTP_PORT","465")
+    monkeypatch.delenv("SMTP_USER",raising=False)
+    deliver("reader@example.test")
+    assert transport.call_args.args==("smtp.example.test",465)
+    assert transport.call_args.kwargs["context"].verify_mode==ssl.CERT_REQUIRED
+    client=transport.return_value.__enter__.return_value
+    message=client.send_message.call_args.args[0]
+    assert message["To"]=="reader@example.test"
+    assert message.get_content().strip()=="Sign in to LostLink and open Notifications for updates."

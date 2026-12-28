@@ -48,7 +48,12 @@ def current(db: DB, session: str | None = Cookie(None)):
             options={"require": ["sub", "exp", "jti"]},
         )
         user = db.get(User, int(payload["sub"]))
-        active = db.get(LoginSession, payload["jti"])
+        active = db.scalar(
+            select(LoginSession).where(
+                LoginSession.id == payload["jti"],
+                LoginSession.expires > datetime.now(timezone.utc),
+            )
+        )
         if user and active and active.user_id == user.id:
             return user
     except (jwt.InvalidTokenError, ValueError):
