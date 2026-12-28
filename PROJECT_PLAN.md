@@ -1,6 +1,6 @@
 # Delivery plan
 
-The supplied brief ended during Phase 1. The remaining phase names group the requested features for this implementation.
+These eight groups track the original application and the multi-organization extension.
 
 | Phase | Scope | Verification |
 |---|---|---|
@@ -11,14 +11,15 @@ The supplied brief ended during Phase 1. The remaining phase names group the req
 | 5 | Claim, review, reservation, handover | Multi-account API tests |
 | 6 | Recovery tags and notices | PNG decode, anonymous notification and revocation |
 | 7 | Review dashboard and analytics | Aggregate API checks. Chart rendering needs manual review |
-| 8 | QA, documentation and version control | See TESTING.md. Local changes held until final testing |
+| 8 | QA, documentation and version control | See TESTING.md. Remote publication pending connectivity |
 
 Before a wider pilot, verify campus identities, add retention policies, test concurrent traffic, evaluate labeled matches and review privacy with campus staff.
 
-## Current improvement phases
+## Multi-organization extension
 
-1. Matching improvements and offline evaluation tooling have passed regression checks. Pretrained inference and labeled evaluation remain pending.
-2. Dashboard counts, themes, loading states and mobile navigation are implemented. Desktop checks passed. Narrow-screen checks remain.
-3. Profile updates, password changes, global logout, report editing and withdrawal are implemented. Campus email verification, forgotten-password recovery, live alerts and richer moderation remain pending.
-4. Session revocation and related API tests are in place. Rate limiting, concurrency tests and end-to-end browser QA remain.
-5. Submission materials and final release checks follow functional acceptance. Keep changes local until final testing is complete.
+- Revision 003 and membership checks preserve legacy records and separate organization workspaces.
+- Owners manage policies, invitations and location trees. Staff handle item custody. Platform operators manage approvals and activity.
+- Search, guest summaries, bilateral recommendations, moderation, duplicate review and private evidence exchanges are integrated.
+- Event streams, operator-assisted recovery and optional email digests supplement the existing notification and session flows.
+
+Remaining validation includes pretrained inference, held-out evaluation, actual SMTP delivery, assistive technology, microphone input, mobile browsers, a full browser recovery walkthrough and load testing. See TESTING.md for the verified scope.

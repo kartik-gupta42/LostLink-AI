@@ -1,6 +1,6 @@
 # LostLink AI
 
-University lost and found for local Windows demonstrations. Students publish reports and compare possible matches. A separate reviewer checks private evidence, reserves the item and records the physical handover.
+Lost and found for individuals, universities, transport hubs, offices, hotels and other venues. Each organization manages its own reports, locations and staff. A separate reviewer checks private evidence, reserves the item and records the physical handover.
 
 [Windows setup](LOCAL_SETUP.md) · [Demo walkthrough](docs/DEMO.md) · [Tests](TESTING.md) · [Project plan](PROJECT_PLAN.md)
 
@@ -17,6 +17,12 @@ Follow the setup guide to create the database, install packages and generate a s
 - Review claim evidence, track handovers and inspect counts by category from an administrator account.
 
 Local feature matching runs without model downloads. Semantic matching requires MiniLM and CLIP weights. OpenStreetMap tiles need internet access. No paid API, Docker or deployment is required.
+
+## Choose a workspace
+
+[Public search](http://localhost:5177/public) shows limited summaries. Sign in to create reports. New accounts start in **Individual users**, a shared workspace where all members can browse open organization-visible reports. Choose Private to keep a report out of discovery.
+
+Register an organization in [Organizations](http://localhost:5177/organizations). A platform administrator activates it. Owners can then invite existing accounts, configure visibility and add places. Staff use [Custody](http://localhost:5177/operations) to accept items and track transfers. Approval and handover require independent human review. See the Windows guide for platform administrator setup.
 
 ## Reference
 

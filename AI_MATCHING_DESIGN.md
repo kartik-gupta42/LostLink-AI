@@ -1,10 +1,10 @@
 # Matching design
 
-An open report can match an open report of the opposite kind from a different account. Only the report author can request its ranked list. Private evidence, verification notes and contact details never enter the embeddings.
+An open report can match an open report of the opposite kind from a different account. The author requests personal matches. Admins can compare non-private items in their own operations queue. Private evidence, verification notes and contact details never enter the embeddings.
 
 | Signal | Weight | Computation |
 |---|---:|---|
-| Text | 40 | Cosine similarity of title, category and public description |
+| Text | 40 | Cosine similarity of title, category, description, brand, colour and distinctive features |
 | Image | 35 | Image similarity when both reports have a photo |
 | Location | 15 | exp(−metres / 500) for two pins, otherwise equality of normalized place names |
 | Date | 10 | exp(−absolute day gap / 7) |
@@ -28,3 +28,9 @@ The UI shows up to ten candidates in descending score order, with report ID brea
 ## Evaluation
 
 See [the evaluation guide](docs/EVALUATION.md) for the input schema, text-only baseline and metric definitions. No real-world accuracy estimate has been established.
+
+## Eligibility and privacy
+
+Private candidates are excluded. Public sharing requires platform discovery enabled, active organizations with public and share enabled on both sides, two public reports and a date gap within both windows. Cross-workspace pins are rounded to two decimals before comparison. Identical free-text place names in different organizations give no location credit. The external summary omits photos, descriptions, exact place names and contacts. External recommendations require staff coordination. They do not authorize cross-tenant claims.
+
+Each conflicting supplied brand or colour multiplies the score by 0.85. Missing attributes are explained. Same-kind duplicate review uses the same comparison within the organization. An administrator explicitly dismisses or merges a pair. The lower ID survives and the secondary record remains linked in history.

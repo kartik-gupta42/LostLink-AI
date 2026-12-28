@@ -11,23 +11,18 @@ npm.cmd run build
 
 Set TEST_MODELS=1 in the backend terminal to enable the additional real MiniLM and CLIP integration test after running scripts/setup-models.ps1. Inference uses the local cache.
 
-## Checks performed on Windows
+## Windows checks at revision 003
 
-| Check | Result |
+| Check | Observed result |
 |---|---|
-| PostgreSQL 18 with vector extension, Alembic revision 002 | Migrated to head |
-| PostgreSQL integration tests | 20 passed, 1 optional model test skipped |
-| SQLite and NumPy fallback | 20 passed, 1 optional model test skipped |
-| Vitest search, visibility, history and validation formatting | 5 passed |
-| Vite production build | Passed with separate map, React and chart bundles |
-| Preview smoke check | Registered synthetic accounts, checked theme switching, dashboard filter state, report dialog, profile rename, logout and global logout. Verified pgvector through the frontend proxy |
+| PostgreSQL 18 with pgvector | 30 passed, 1 pretrained model test skipped |
+| SQLite and NumPy | 28 passed, 3 skipped including PostgreSQL migration and row locking |
+| Alembic | 003 at head, no new upgrade operations detected |
+| Vitest | 5 passed |
+| Vite production build | Passed |
+| Browser smoke check | Public search, synthetic account registration, workspace and organization form, sign-out |
+| Local evaluator | Three synthetic queries, five candidates. Combined, text-only and image-only outputs generated |
 
-The backend suites cover cookie auth, permission checks, duplicate accounts and claims, sanitization and upload validation, score ordering, missing photos, NumPy parity, competing claims, rejection, independent review, invalid transitions, recorded handover, counts, notices, QR decoding, cooldown and revocation. Synthetic fixtures verify behavior only.
+The database runs overlap. Tests use isolated schemas or temporary SQLite files. Coverage includes legacy data migration, application approval and suspension, hierarchy boundaries, invitations, unauthorized record and media access, scoped search and totals, mutual discovery consent, duplicate resolution, claim evidence, simultaneous approvals, custody QR decoding, handover, passport revocation, dashboard counts, rate limits, session revocation and event revision access. Digest tests use an injected sender. No email was sent. Both Python runs reported two upstream deprecation warnings.
 
-Cached packages were used because registry access was blocked. Standard clean installation, semantic model inference, full browser walkthrough, map tile loading, accessibility, load and race testing remain unverified. Two upstream Python deprecation warnings were observed. See docs/DEMO.md for manual acceptance steps.
-
-## Local iteration
-
-Twenty backend cases run on each database. They include edit and withdrawal permissions, claim locks, session replay after logout, password rotation, cross-device logout, image layout differences, sparse image handling, category penalties, missing weights, mixed engines and evaluation arithmetic. The two database runs cover the same cases. The frontend suite checks filtering, error formatting and report counts.
-
-Model packages imported from an isolated local cache. The offline model check failed because pretrained weights were absent and the network blocked their download. No held-out dataset was available. No accuracy results are claimed. Mobile layout, email workflows, concurrent traffic and a complete multi-account browser walkthrough remain outside this test pass.
+Cached dependencies were used. The model download was blocked and weights were absent. The test pass excludes clean installation, real pretrained inference, representative accuracy, real SMTP, full browser role transitions, live microphone input, accessibility certification, map tile availability and sustained load. See docs/DEMO.md for manual steps.

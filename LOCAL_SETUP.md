@@ -70,3 +70,27 @@ After successful checks, stop API writes and back up important records. Set MATC
 ## Git history
 
 If you received LostLink-AI.bundle, clone it into a fresh sibling folder with git clone .\LostLink-AI.bundle ..\LostLink-review. In the new clone set the origin URL to https://github.com/kartik-gupta42/LostLink-AI.git and fetch origin. Inspect both histories before integrating. Never force-push over existing work.
+
+## Multi-organization setup
+
+1. Before first upgrading a legacy database, stop writers, take a private pg_dump backup and verify restoration in a separate database. The migration assumes a single previous institution. Optionally set $env:LEGACY_ORG_NAME = "GLA University" before the first upgrade to 003. Changing it later does not rename an existing organization.
+2. Register a dedicated operator account. In the configured backend environment run the following with its actual address, then refresh and open [Platform](http://localhost:5177/platform).
+
+```powershell
+.\.venv\Scripts\python.exe promote.py operator@example.test --platform
+```
+
+For the temporary preview, use the environment block in section 4 and replace the promotion command with python backend/promote.py operator@example.test --platform before clearing the variables. No default operator or password is included.
+
+3. Register an organization from a separate account. Activate it on Platform. Switch to the organization, configure locations and visibility and invite registered users. Invitees accept in Organizations. For the legacy workspace an operator can assign an existing account through Platform. The CLI --org ID option promotes an accepted member.
+
+## Optional operator commands
+
+Run these from backend in the configured Python environment only after verifying identity or consent. Replace the email and numeric organization ID.
+
+```powershell
+python account_tools.py registered@example.test --reset
+python account_tools.py registered@example.test --digest 3
+```
+
+Reset prompts twice for a new password. Digest requires SMTP_HOST and SMTP_FROM and supports SMTP_PORT (default 465), SMTP_USER and SMTP_PASSWORD. Use a TLS-enabled server. Run on demand for verified subscribers. A committed digest records the latest unread ID per workspace and recipient. A crash between SMTP acceptance and commit may cause repeat delivery. In-app delivery works independently.

@@ -35,3 +35,30 @@ Example details field
 Optional lat and lng must be supplied together. Responses use 401 for missing authentication, 403 for permission, 404 for unavailable resources, 409 for stale transitions or duplicates, 413 for large files, 422 for invalid data, 429 for tag cooldown and 503 for unavailable models.
 
 Editing and withdrawal require an open report without pending or approved claims. An edit recomputes features without sending a second batch of alerts. The owner edit view is private.
+
+## Organization routes
+
+Use X-Organization with a numeric ID or workspace as a query parameter for media and event streams. Omission selects the account home. GET /me identifies the account. GET /workspace returns the active membership. All paths below use /api.
+
+| Operation | Access and behavior |
+|---|---|
+| GET /public | Anonymous open summaries with offset and limit, country, city, org_id, category, brand, colour, q, kind, start and end |
+| GET /reports and /totals | Member search adds place_id, location, status, mine and explore. Limit defaults to 50 and caps at 100. Totals count visible open reports |
+| GET or POST /organizations | Memberships and invitations or a pending application |
+| POST /organizations/{id}/accept | Invited account |
+| GET or PUT /organization, GET or POST /organization/logo | Members read, owner updates. Upload a multipart photo |
+| PUT /organization/policy | Owner sets public, share and window in days |
+| GET or POST /places | Members list, admins create using name, kind, optional parent and paired coordinates |
+| GET or POST /members | Admins list, owner invites by registered email, role and optional place_id |
+| GET /audit | Organization admins see recent events |
+| GET or PUT /platform | Platform analytics or registration and public_search switches |
+| POST /platform/{id}/members or /platform/{id}/{status} | Platform assignment or active and suspended transitions |
+| GET /operations | Staff and admins list eligible reports |
+| POST /operations/{id}/custody | Staff or admin sends status accepted, stored or transferred with note |
+| GET /operations/{id}/qr or /history, GET /custody/{token} | Authorized staff and admins only |
+| GET /operations/{id}/similar | Admin compares duplicates by default. Use duplicates=false for opposite kinds |
+| POST /operations/{id}/moderate or /operations/{id}/duplicates/{other} | Admin query action hide or restore, merge or dismiss respectively |
+| POST /claims/{id}/evidence | Independent reviewer requests more information and claimant answers, both using note |
+| GET /events?workspace={id} | Authenticated event stream with notice ID updates |
+
+Report details accept brand, colour, distinctive, contact (in-app or staff), place_id and visibility (organization, public or private). Public visibility requires permission. Guests cannot submit reports. A custody tag prevents report edits and withdrawal.

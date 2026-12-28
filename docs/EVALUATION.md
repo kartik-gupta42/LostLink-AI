@@ -1,4 +1,4 @@
-# Evaluate matching on labeled campus data
+# Evaluate matching on labeled recovery data
 
 Collect consented, anonymized lost and found reports. Keep the dataset outside the repository, or in the ignored .local directory. Remove private notes, identifiers, photo metadata and contact details. Assign a random item label to each physical object and a separate pseudonym to each reporter. Include visually similar distractors and queries with no match.
 
@@ -13,7 +13,7 @@ IDs must be unique positive integers. Image is optional and relative to the data
 From backend run the following with your actual data path.
 
 ```powershell
-.\.venv\Scripts\python.exe evaluate.py ..\.local\evaluation\reports.jsonl
+.\.venv\Scripts\python.exe evaluate.py ..\.local\evaluation\reports.jsonl --source consented
 ```
 
 Run once per engine on exactly the same records. MATCH_ENGINE selects the engine. Leave reports for the same physical object in one split. Tune weights on a development set and evaluate on separate held-out items. Keep a dated record of the dataset size, class distribution, model versions and parameters.
@@ -24,3 +24,7 @@ Run once per engine on exactly the same records. MATCH_ENGINE selects the engine
 - The text-only baseline uses the text component without image, place, date or category penalties. Category is part of the encoded text.
 
 Synthetic unit tests exercise arithmetic and edge cases only. Do not present them as model accuracy.
+
+For generated fixtures use --source synthetic. Include optional brand, colour and distinctive fields. Use one eligible candidate pool per run, since the offline CLI does not apply live tenant policies. The image-only run excludes unscorable pairs from ranking. Precision@5 divides hits by five, and recall@5 divides by eligible positives per matched query. False-positive rate divides false alerts by all eligible negative pairs. Ranking milliseconds per query exclude feature extraction and include the full comparison calculation even for component baselines.
+
+A Windows smoke run used three synthetic lost queries, five found records and solid-colour images. Two queries had matching labels. Local combined scoring emitted three alerts including one incorrect alert. These fixtures only check the pipeline. They cannot establish model performance.
