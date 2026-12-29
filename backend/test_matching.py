@@ -330,3 +330,63 @@ def test_photo_limits_and_decoder_errors(monkeypatch):
         clean_photo(b"invalid")
     assert error.value.status_code == 422
     assert "decoder detail" not in error.value.detail
+
+
+def test_notification_policy_evidence_windows():
+    from matching import decisions, alert_candidates
+
+    def pair(name, score, words, photo=95, **checks):
+        signals = dict(text=words, date=87, location=100)
+        if photo is not None:
+            signals["image"] = photo
+        return name, dict(engine="semantic", reasons=signals, score=score, checks=checks)
+
+    def decision(row):
+        return next(decisions([row]))[1]["decision"]
+
+    assert decision(pair("visual only", 60, 0)) != "strong"
+    assert decision(pair("conflict", 65, 99, category_conflict=True)) == "incompatible"
+    assert decision(pair("brand", 84, 99, attribute_conflict=True)) == "uncertain"
+    assert decision(pair("old", 80, 97, reversed=True)) == "uncertain"
+    assert decision(pair("sparse", 100, 100, sparse=True)) == "uncertain"
+    assert decision(pair("supported", 72, 44, same_brand=True)) == "strong"
+    assert decision(pair("weak", 72, 44)) == "uncertain"
+    assert decision(pair("no photo", 50, 60, None, same_category=True)) == "strong"
+    assert decision(pair("no category", 50, 60, None)) == "uncertain"
+    candidates = [
+        pair("best", 88, 76),
+        pair("close", 86, 65, same_brand=True),
+        pair("weaker", 70, 64, same_brand=True),
+    ]
+    assert [k for k, _ in alert_candidates(candidates)] == ["best", "close"]
+    assert [k for k, _ in alert_candidates(candidates, phase3=True)] == ["best"]
+    assert len(list(decisions(candidates))) == 3
+    assert len(list(alert_candidates([candidates[0]] * 6))) == 5
+
+
+@pytest.mark.parametrize("description", ["", "Black wallet", "No details available"])
+def test_sparse_description_stays_reviewable(description):
+    from matching import decisions
+
+    left = example(description=description)
+    right = example(kind="found", description=description)
+    outcome = next(decisions([(right, compare(None, left, right, False))]))[1]
+    assert outcome["decision"] == "uncertain"
+    assert "detail" in outcome["decision_reason"]
+
+
+def test_phase3_notification_replay(tmp_path, monkeypatch):
+    import os
+    from calibrate import sweep
+    from validation_fixture import generate
+
+    if os.getenv("TEST_MODELS") != "1":
+        pytest.skip("Requires cached model weights")
+    monkeypatch.setenv("MATCH_ENGINE", "semantic")
+    rows = load_samples(generate(tmp_path))
+    results = sweep(rows)
+    before, after = results["phase3"], results[55]
+    assert (before["tp"], before["fp"], before["fn"]) == (7, 11, 7)
+    assert after["tp"] > before["tp"] and after["fp"] <= before["fp"]
+    assert after["tp"] + after["fn"] == 14
+    assert evaluate(rows)["recall_at_5"] == 1

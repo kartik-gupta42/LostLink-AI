@@ -198,14 +198,17 @@ def compare(db, left, right, pg, *, baseline=False):
     total = sum(weights[k] * v for k, v in factors.items()) / sum(
         weights[k] for k in factors
     )
+    checks = {}
     for attr in ("brand", "colour"):
         first, second = [phrase(getattr(obj, attr, "") or "") for obj in (left, right)]
         if not first or not second:
             notes.append(attr.capitalize() + " missing")
         elif first == second:
+            checks["same_" + attr] = True
             notes.append("Same " + attr)
         else:
             total *= 0.85
+            checks["attribute_conflict"] = True
             notes.append("Different " + attr + " reduced the score")
     categories = {phrase(left.category), phrase(right.category)}
     category_conflict = len(categories) > 1 and not categories.intersection(
@@ -217,53 +220,188 @@ def compare(db, left, right, pg, *, baseline=False):
     if a["mode"] == "local" and factors["text"] < 0.2 and "image" in factors:
         total = min(total, 0.49)
         notes.append("Limited text overlap limits the score to 49% or less")
+    checks["category_conflict"] = bool(category_conflict)
+    checks["same_category"] = len(categories) == 1 and not categories.intersection(
+        {"", "other"}
+    )
+    if checks["same_category"]:
+        notes.append("Same item category")
+    checks["sparse"] = all(
+        not (
+            set(phrase(getattr(obj, "description", "") or "").split())
+            - set(phrase(obj.title + " " + obj.category).split())
+            - {
+                "unknown",
+                "none",
+                "details",
+                "no",
+                "other",
+                "available",
+                "lost",
+                "found",
+                "item",
+            }
+        )
+        for obj in (left, right)
+    )
     review = []
-    if a["mode"] == "semantic" and not baseline:
+    if not baseline:
         # The event dates describe loss and discovery, irrespective of submission order.
-        if {left.kind, right.kind} == {"lost", "found"}:
+        if {getattr(left, "kind", None), getattr(right, "kind", None)} == {
+            "lost",
+            "found",
+        }:
             lost, found = (left, right) if left.kind == "lost" else (right, left)
             if (lost.day - found.day).days > 1:
-                total *= 0.85
-                review.append("Found more than a day before loss, score reduced")
+                if a["mode"] == "semantic":
+                    total *= 0.85
+                checks["reversed"] = True
+                review.append(
+                    "Found more than a day before loss"
+                    + (", score reduced" if a["mode"] == "semantic" else "")
+                )
             if category_conflict:
                 review.append("Conflicting categories")
-            if round(factors["text"] * 100) < ALERT_THRESHOLD:
-                review.append("Insufficient text support")
-    notes.extend(reason + " (manual review only)" for reason in review)
-    return dict(
-        manual_review_only=bool(review),
+            if a["mode"] == "semantic" and round(factors["text"] * 100) < 55:
+                review.append("Limited text similarity")
+    notes.extend(review)
+    result = dict(
+        checks=checks,
         score=round(total * 100),
         reasons={k: round(v * 100) for k, v in factors.items()},
         engine=a["mode"],
         explanation=notes,
     )
+    result["manual_review_only"] = (
+        not baseline and _pair_decision(result, ALERT_THRESHOLD, False)[0] != "strong"
+    )
+    return result
 
 
-def alert_candidates(ranked, *, baseline=False):
-    """Filter only outbound alerts. Never remove a result from the match list."""
-    eligible = [
-        (row, result)
-        for row, result in ranked[:5]
-        if result["score"] >= ALERT_THRESHOLD
-        and (baseline or not result.get("manual_review_only"))
-    ]
-    for row, result in eligible:
-        signals = result["reasons"]
+def _pair_decision(result, threshold, phase3):
+    s = result["reasons"]
+    checks = result.get("checks", {})
+    semantic = result["engine"] == "semantic"
+    if checks.get("category_conflict") and (semantic or not phase3):
+        return (
+            "incompatible",
+            "Different item categories. Check the reports before proceeding.",
+        )
+    if checks.get("reversed") and (semantic or not phase3):
+        return "uncertain", "The discovery predates the loss. Verify the dates."
+    if phase3:
+        if (semantic and s["text"] < 55) or result["score"] < 55:
+            return "uncertain", "Below the previous alert threshold."
+        return "strong", "Previous notification rule."
+    if result["score"] < 40:
+        return "incompatible", "Insufficient overall similarity."
+    if checks.get("attribute_conflict"):
+        return "uncertain", "Check the conflicting brand or colour."
+    if checks.get("sparse"):
+        return (
+            "uncertain",
+            "Both descriptions lack detail. Compare identifying features.",
+        )
+    if s["text"] < (40 if semantic else 20):
+        return (
+            "uncertain",
+            "Too little text support. A similar photo alone is insufficient.",
+        )
+    if semantic and s["text"] < 55:
+        if not (
+            checks.get("same_brand")
+            and s.get("image", 0) >= 80
+            and s["date"] >= 65
+            and s["location"] >= 80
+        ):
+            return "uncertain", "Weak text similarity needs independent support."
+        reason = "Matching brand, photo, location and date support a weaker text match."
+    else:
+        reason = "Text and overall similarity meet the notification criteria."
+    if result["score"] >= threshold:
+        return "strong", reason
+    if (
+        semantic
+        and "image" not in s
+        and checks.get("same_category")
+        and s["text"] >= 55
+        and s["date"] >= 65
+        and result["score"] >= threshold - 10
+    ):
+        return (
+            "strong",
+            "Without a photo, matching category, text and close dates support this suggestion.",
+        )
+    return "uncertain", "Overall similarity needs a closer check."
 
-        def stronger(alternative):
-            evidence = alternative["reasons"]
-            return (
-                alternative["score"] > result["score"]
-                and evidence.keys() == signals.keys()
-                and evidence["text"] > signals["text"]
-                and (
-                    evidence["date"] >= signals["date"]
-                    if result["engine"] == "semantic"
-                    else all(evidence[k] >= value for k, value in signals.items())
-                )
+
+def decisions(ranked, *, threshold=ALERT_THRESHOLD, phase3=False):
+    """Classify the ranked window without changing rank, scores or the input."""
+    assessed = []
+    for i, (row, result) in enumerate(ranked):
+        tier, reason = _pair_decision(result, threshold, phase3)
+        if i >= 5 and tier == "strong":
+            tier, reason = (
+                "uncertain",
+                "Only the first five candidates qualify for alerts.",
             )
+        assessed.append((row, result, tier, reason))
+    eligible = [result for _, result, tier, _ in assessed if tier == "strong"]
+    for row, result, tier, reason in assessed:
+        signals = result["reasons"]
+        if tier == "strong":
+            for alternative in eligible:
+                evidence = alternative["reasons"]
+                if (
+                    alternative["score"] <= result["score"]
+                    or evidence.keys() != signals.keys()
+                    or evidence["text"] <= signals["text"]
+                ):
+                    continue
+                if result["engine"] == "semantic":
+                    if evidence["date"] < signals["date"]:
+                        continue
+                    if (
+                        not phase3
+                        and alternative["score"] - result["score"] <= 5
+                        and result.get("checks", {}).get("same_brand")
+                        and min(
+                            signals.get("image", 0),
+                            signals["location"],
+                            signals["date"],
+                        )
+                        >= 80
+                    ):
+                        reason = "Despite a close alternative, the brand, photo, place and date support this suggestion."
+                        continue
+                elif any(evidence[k] < value for k, value in signals.items()):
+                    continue
+                tier, reason = (
+                    "uncertain",
+                    "A stronger candidate has better text and overall similarity.",
+                )
+                break
+        public_result = result.copy()
+        public_result.pop("checks", None)
+        yield (
+            row,
+            dict(
+                public_result,
+                decision=tier,
+                decision_reason=reason,
+                manual_review_only=tier != "strong",
+            ),
+        )
 
-        if baseline or not any(stronger(other) for _, other in eligible):
+
+def alert_candidates(
+    ranked, *, baseline=False, threshold=ALERT_THRESHOLD, phase3=False
+):
+    if baseline:
+        yield from ((r, s) for r, s in ranked[:5] if s["score"] >= ALERT_THRESHOLD)
+        return
+    for row, result in decisions(ranked[:5], threshold=threshold, phase3=phase3):
+        if result["decision"] == "strong":
             yield row, result
 
 
