@@ -2,8 +2,10 @@
 
 from sqlalchemy import Boolean, Column, ForeignKey, Integer, String
 from schema_v1 import Base, User, Report, Claim, Notice, Passport
-from organizations_schema import Organization, Place, tenant
+from organizations_schema import Organization, Place, Member, tenant
 
+Member.suspended = Column(Boolean, default=False, nullable=False)
+User.suspended = Column(Boolean, default=False, nullable=False)
 User.verified = Column(Boolean, default=False, nullable=False)
 User.platform = Column(Boolean, default=False, nullable=False)
 User.home = Column(Integer, ForeignKey(Organization.id), default=2, nullable=False)

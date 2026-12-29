@@ -123,6 +123,17 @@ export function Filters({ places, apply, guest = false }) {
           {!guest && (
             <>
               <label>
+                Visibility
+                <select name="visibility"><option value="">All permitted</option>
+                  <option value="public">Public</option><option value="organization">Organization</option>
+                  <option value="private">Private</option></select>
+              </label>
+              <label>Sort by
+                <select name="sort"><option value="newest">Newest submission</option>
+                  <option value="oldest">Oldest submission</option><option value="day">Latest item date</option>
+                  <option value="title">Title A–Z</option></select>
+              </label>
+              <label>
                 Status
                 <select name="status">
                   <option value="">All available</option>

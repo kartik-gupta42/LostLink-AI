@@ -263,11 +263,20 @@ export function Organizations({ data, user, refresh }) {
       {user.admin && (
         <>
           <section className="panel stack">
+            <Insights path="/insights" />
+            <h3>Complaints</h3>
+            <p>Investigate in Custody before closing a flag. Closing leaves the report unchanged.</p>
+            {!data.complaints.length && <p>No open complaints.</p>}
+            {data.complaints.map(c => <Submit key={c.report+"-"+c.author} action={async (_,f,decision)=>{
+              await api.post("/complaints/"+c.report+"/"+c.author+"/"+decision);
+              await refresh();
+            }}>Report #{c.report} · {c.reason}
+              <button value="reviewed">Mark reviewed</button><button className="soft" value="dismissed">Dismiss</button>
+            </Submit>)}
             <h3>Members</h3>
             {data.members.map((m) => (
-              <p key={m.id}>
-                {m.name} · {m.role} · {m.accepted ? "active" : "invited"}
-              </p>
+              <Access key={m.id} m={m} path="/members" refresh={refresh}
+                allow={m.role !== "owner" && (m.role !== "admin" || user.role === "owner")} />
             ))}
           </section>
           <section className="panel stack">
@@ -328,9 +337,13 @@ export function Organizations({ data, user, refresh }) {
   );
 }
 
-export function Platform({ stats, refresh }) {
+export function Platform({ accounts, stats, refresh }) {
   return (
     <>
+      <Insights path="/platform/insights" />
+      <details className="panel"><summary>Platform accounts</summary>
+        {accounts.map(m => <Access key={m.id} m={m} allow={!m.platform} path="/accounts" refresh={refresh}/>)}
+      </details>
       <div className="cards">
         {Object.entries({
           Organizations: stats.organizations.length,
@@ -435,4 +448,36 @@ export function Platform({ stats, refresh }) {
       </section>
     </>
   );
+}
+
+
+function Access({m, path, refresh, allow}) {
+  return <Submit action={async () => {
+    await api.post(path+"/"+m.id+"/"+(m.suspended?"active":"suspended"));
+    await refresh();
+  }}>
+    <span>#{m.id} {m.name} · {m.role || (m.platform?"platform admin":"account")} · {m.suspended?"suspended":m.accepted===false?"invited":"active"}</span>
+    {allow && <button className="soft">{m.suspended?"Activate":"Suspend"} {m.name}</button>}
+  </Submit>;
+}
+
+function Insights({path}) {
+  const [stats,setStats] = useState(null);
+  return <details className="panel"><summary>Recovery by date and {path==="/insights"?"branch":"organization"}</summary>
+    <p>Item dates include subsequent handovers. Notices use their own dates. Leave both blank for all dates.</p>
+    <Submit action={async ({start,end})=>{
+      setStats(null);
+      setStats((await api.get(path,{params:{start:start||undefined,end:end||undefined}})).data);
+    }}>
+      <label>From<input type="date" name="start"/></label><label>Through<input type="date" name="end"/></label>
+      <button>Calculate results</button>
+    </Submit>
+    {stats && <div role="status">
+      <p>{stats.lost} lost · {stats.found} found · {stats.pending} pending claims · {stats.recovered} recovered</p>
+      <p>Found items returned {stats.recovery_percent==null?"—":stats.recovery_percent+"%"} · Mean submission to handover {stats.mean_hours==null?"—":stats.mean_hours+" h"}</p>
+      <p>{stats.notices} notices including {stats.match_alerts} match alerts and {stats.review_requests} review requests</p>
+      {!stats.groups.length && <p>No reports for these dates.</p>}
+      {stats.groups.map((g,i)=><p key={i}><b>{g.name}</b> · {g.lost} lost · {g.found} found · {g.pending} pending · {g.recovered} returned</p>)}
+    </div>}
+  </details>;
 }

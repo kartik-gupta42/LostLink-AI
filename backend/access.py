@@ -21,3 +21,12 @@ class MailCode(AccessBase):
     digest = Column(String(64), nullable=False)
     expires = Column(DateTime(timezone=True), nullable=False)
     attempts = Column(Integer, default=0, nullable=False)
+
+
+class Complaint(AccessBase):
+    __tablename__ = "complaints"
+    report_id = Column(Integer, primary_key=True)
+    author = Column(Integer, primary_key=True)
+    org_id = Column(Integer, nullable=False, index=True)
+    reason = Column(String, nullable=False)
+    status = Column(String, nullable=False, default="pending")

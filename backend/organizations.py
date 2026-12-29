@@ -123,7 +123,7 @@ def memberships(db: DB, user: Identity):
     rows = db.execute(
         select(Organization, Member)
         .join(Member, Member.org_id == Organization.id)
-        .where(Member.user_id == user.id)
+        .where(Member.user_id == user.id, ~Member.suspended)
         .order_by(Organization.id)
     )
     return dict(
@@ -232,7 +232,7 @@ def add_place(data: Location, db: DB, user: Admin):
 def members(db: DB, user: Admin):
     return [
         dict(
-            id=u.id, name=u.name, role=m.role, accepted=m.accepted, place_id=m.place_id
+            id=u.id, name=u.name, role=m.role, suspended=m.suspended, accepted=m.accepted, place_id=m.place_id
         )
         for u, m in db.execute(
             select(User, Member)
@@ -279,7 +279,7 @@ def assign(data: Invite, db: DB, user: Actor):
 @router.post("/organizations/{oid}/accept")
 def accept(oid: int, db: DB, user: Identity):
     row = db.get(Member, (oid, user.id))
-    if not row or db.get(Organization, oid).status != "active":
+    if not row or row.suspended or db.get(Organization, oid).status != "active":
         raise HTTPException(404, "Invitation unavailable")
     if not row.accepted:
         row.accepted = True
@@ -384,7 +384,7 @@ def decision(oid: int, status: Literal["active", "suspended"], db: DB, user: Pla
     if org.status != status:
         org.status = status
         for uid in db.scalars(
-            select(Member.user_id).where(Member.org_id == oid, Member.accepted)
+            select(Member.user_id).where(Member.org_id == oid, Member.accepted, ~Member.suspended)
         ):
             alert(
                 db, db.get(User, uid).home, uid, f"{org.name} · organization {status}"

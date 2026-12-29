@@ -16,6 +16,7 @@ import { Submit, Modal, MatchDecision } from "./common";
 import { Places } from "./Organizations";
 import { Voice } from "./Discovery";
 export function CampusMap({ items = [], pick, initial }) {
+  const [offline, setOffline] = useState(false);
   const ref = useRef();
   const activeMarker = useRef();
   useEffect(() => {
@@ -27,7 +28,7 @@ export function CampusMap({ items = [], pick, initial }) {
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution:
         '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(map);
+    }).on("tileerror", () => setOffline(true)).addTo(map);
     const dot = (p) =>
       L.circleMarker(p, {
         color: "#085d64",
@@ -81,13 +82,14 @@ export function CampusMap({ items = [], pick, initial }) {
     };
   }, [pick ? null : items]);
   return (
+    <>{offline && <p role="status">Some map tiles are unavailable. Use the written location and branch instead.</p>}
     <div
       ref={ref}
       className="map"
       role="region"
       aria-describedby={pick ? "picker-instructions" : undefined}
       aria-label={pick ? "Approximate location picker" : "Report locations"}
-    />
+    /></>
   );
 }
 export function NewReport({ close, refresh, original, places, org }) {
@@ -550,6 +552,18 @@ export default function Reports({
                     ))}
                   </ul>
                 </div>
+              )}
+              {!r.mine && !r.external && r.status === "open" && (
+                <details><summary>Flag for review</summary>
+                  <Submit action={async ({reason}, form) => {
+                    await api.post("/complaints/"+r.id, null, {params:{reason}});
+                    form.querySelector("output").textContent = "Flag recorded.";
+                  }}>
+                    <label>Concern<select name="reason">
+                      {["suspicious","spam","privacy","duplicate"].map(x => <option key={x}>{x}</option>)}
+                    </select></label><button>Send to moderators</button><output />
+                  </Submit>
+                </details>
               )}
               {r.status !== "open" ? (
                 <strong>{r.status}</strong>

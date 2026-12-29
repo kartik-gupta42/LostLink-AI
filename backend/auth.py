@@ -60,7 +60,7 @@ def current(db: DB, session: str | None = Cookie(None)):
                 LoginSession.expires > datetime.now(timezone.utc),
             )
         )
-        if user and active and active.user_id == user.id:
+        if user and not user.suspended and active and active.user_id == user.id:
             return user
     except (jwt.InvalidTokenError, ValueError):
         pass
@@ -81,7 +81,7 @@ def scoped(
     oid = x_organization or workspace or user.home
     member = db.get(Member, (oid, user.id))
     org = db.get(Organization, oid)
-    if not member or not member.accepted or not org or org.status != "active":
+    if not member or not member.accepted or member.suspended or not org or org.status != "active":
         raise HTTPException(403, "Active membership required")
     user.org_id, user.role, user.org = oid, member.role, org
     user.is_admin = member.role in ("owner", "admin")
@@ -200,7 +200,7 @@ def login(data: Login, db: DB, response: Response, request: Request):
         select(User).where(User.email == data.email.lower()).with_for_update()
     )
     try:
-        if hasher.verify(user.password if user else dummy_hash, data.password) and user:
+        if hasher.verify(user.password if user else dummy_hash, data.password) and user and not user.suspended:
             if mail.required() and not user.verified:
                 raise HTTPException(403, "Verify your mailbox using Forgot password before signing in.")
             return start(user, response, db)

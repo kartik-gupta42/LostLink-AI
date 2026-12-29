@@ -92,8 +92,8 @@ function Home() {
         "organization",
         "places",
         "totals",
-        ...(me.admin ? ["members", "audit"] : []),
-        ...(me.platform && pathname === "/platform" ? ["platform"] : []),
+        ...(me.admin ? ["members", "audit", "complaints"] : []),
+        ...(me.platform && pathname === "/platform" ? ["platform", "accounts"] : []),
         ...(pathname === "/operations" && (me.admin || me.role === "staff")
           ? ["operations"]
           : []),
@@ -274,7 +274,7 @@ function Home() {
           <Organizations data={data} user={user} refresh={refresh} />
         )}
         {pathname === "/platform" && data.platform && (
-          <Platform stats={data.platform} refresh={refresh} />
+          <Platform accounts={data.accounts} stats={data.platform} refresh={refresh} />
         )}
         {pathname === "/operations" && data.operations && (
           <>

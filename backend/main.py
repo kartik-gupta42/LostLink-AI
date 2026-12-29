@@ -83,7 +83,9 @@ async def guard(request: Request, call_next):
     return response
 
 
-for module in (auth, organizations, reports, claims, passports, recovery, events):
+import governance
+
+for module in (governance, auth, organizations, reports, claims, passports, recovery, events):
     app.include_router(module.router, prefix="/api")
 
 

@@ -226,7 +226,7 @@ def notify_matches(db, item, ranked):
         reviewers = db.scalars(
             select(Member.user_id).where(
                 Member.org_id == item.org_id,
-                Member.accepted,
+                Member.accepted, ~Member.suspended,
                 Member.role.in_(["owner", "admin"]),
                 Member.user_id != item.author,
             )
@@ -354,13 +354,15 @@ def search(
     offset,
     limit,
     mine=False,
-    explore=False,
+    explore=False, sort='newest', visibility='',
 ):
     query = (
         select(Report, Organization.name, Organization.profile)
         .join(Organization, Organization.id == Report.org_id)
         .options(defer(Report.features), defer(Report.secret))
     )
+    if user and visibility:
+        query = query.where(Report.visibility == visibility)
     if user:
         query = query.where(
             Report.org_id == user.org_id,
@@ -429,7 +431,7 @@ def search(
     return [
         public(r, user, Organization(name=name, profile=profile) if not user else None)
         for r, name, profile in db.execute(
-            query.order_by(Report.id.desc()).offset(offset).limit(limit)
+            query.order_by({'oldest': Report.id, 'day': Report.day.desc(), 'title': func.lower(Report.title), 'newest': Report.id.desc()}[sort], Report.id.desc()).offset(offset).limit(limit)
         )
     ]
 
@@ -440,6 +442,8 @@ def reports(
     user: Actor,
     mine: bool = False,
     explore: bool = False,
+    visibility: Literal["", "private", "public", "organization"] = "",
+    sort: Literal["newest", "oldest", "day", "title"] = "newest",
     q: str = "",
     category: str = "",
     brand: str = "",
@@ -474,7 +478,7 @@ def reports(
         offset,
         limit,
         mine,
-        explore,
+        explore, sort, visibility,
     )
 
 

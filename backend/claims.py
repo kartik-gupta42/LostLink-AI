@@ -68,7 +68,7 @@ def claim(data: Proof, db: DB, user: Actor):
     for uid in db.scalars(
         select(Member.user_id).where(
             Member.org_id == user.org_id,
-            Member.accepted,
+            Member.accepted, ~Member.suspended,
             Member.role.in_(["admin", "owner"]),
         )
     ):
