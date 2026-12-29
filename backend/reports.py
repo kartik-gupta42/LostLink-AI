@@ -7,9 +7,9 @@ from sqlalchemy import select, or_
 
 from auth import Actor, DB, Form
 from limits import throttle
-from matching import alert_candidates, clean_photo, encode, compare, vector_available
-from models import Report, Notice, Claim
-from organizations_schema import Organization, Place, PlatformConfig
+from matching import decisions, clean_photo, encode, compare, vector_available
+from models import Report, Notice, Claim, User
+from organizations_schema import Organization, Place, PlatformConfig, Member
 from organizations import audit, place, check_public_fields
 from sqlalchemy.orm import defer
 from sqlalchemy import func, and_
@@ -149,7 +149,96 @@ def candidates(db, report):
     ]
     pg = vector_available(db)
     pairs = [(other, compare(db, report, other, pg)) for other in others]
-    return sorted(pairs, key=lambda pair: (-pair[1]["score"], pair[0].id))
+    pairs.sort(key=lambda pair: (-pair[1]["score"], pair[0].id))
+    ranked = list(decisions(pairs[:10]))
+    if report.visibility == "private":
+        for _, result in ranked:
+            if result["decision"] == "strong":
+                result.update(
+                    decision="uncertain",
+                    manual_review_only=True,
+                    decision_reason="Private report. Only you can review this suggestion.",
+                )
+    return ranked
+
+
+def repeated_submission(db, item):
+    # Serialize simultaneous same-author submissions before checking open copies.
+    db.scalar(
+        select(User.id).where(User.id == item.author).with_for_update(key_share=True)
+    )
+    fields = (
+        "org_id",
+        "author",
+        "kind",
+        "day",
+        "visibility",
+        "place_id",
+        "title",
+        "category",
+        "description",
+        "location",
+        "lat",
+        "lng",
+        "brand",
+        "colour",
+        "distinctive",
+        "photo",
+        "contact",
+    )
+    return (
+        db.scalar(
+            select(Report.id)
+            .where(
+                Report.id != item.id,
+                Report.status == "open",
+                *(getattr(Report, key) == getattr(item, key) for key in fields),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def notify_matches(db, item, ranked):
+    # One alert per recipient and workspace for this submission, best score first.
+    sent = set()
+    review = False
+    for other, result in ranked:
+        if result["decision"] == "uncertain" and other.org_id == item.org_id:
+            review = True
+        if result["decision"] != "strong":
+            continue
+        for target in (other, item):
+            key = target.org_id, target.author
+            if key in sent:
+                continue
+            sent.add(key)
+            notify(
+                db,
+                target.author,
+                f"Possible match for report #{target.id} ({result['score']}%). "
+                + result["decision_reason"]
+                + " Check My reports before claiming.",
+                target.org_id,
+            )
+    if review:
+        reviewers = db.scalars(
+            select(Member.user_id).where(
+                Member.org_id == item.org_id,
+                Member.accepted,
+                Member.role.in_(["owner", "admin"]),
+                Member.user_id != item.author,
+            )
+        )
+        for uid in reviewers:
+            notify(
+                db,
+                uid,
+                f"Manual review requested for report #{item.id}. "
+                "Open Custody and choose Review matches.",
+                item.org_id,
+            )
 
 
 @router.post("/reports", status_code=201)
@@ -167,15 +256,8 @@ def create(
     db.add(item)
     db.flush()
     audit(db, user, "report.created", item.id)
-    ranked = candidates(db, item) if item.visibility != "private" else []
-    for other, result in alert_candidates(ranked):
-        for owner, target in [(other.author, other), (user.id, item)]:
-            notify(
-                db,
-                owner,
-                f"Possible match for {target.title} - {result['score']}% similarity",
-                target.org_id,
-            )
+    if item.visibility != "private" and not repeated_submission(db, item):
+        notify_matches(db, item, candidates(db, item))
     db.commit()
     return public(item, user)
 

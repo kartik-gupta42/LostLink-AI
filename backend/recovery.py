@@ -9,7 +9,7 @@ from sqlalchemy import select, or_, func
 from sqlalchemy.orm import defer
 
 from auth import DB, Actor, Admin, Form, claim_in_scope
-from matching import compare, vector_available
+from matching import compare, vector_available, decisions
 from models import Report, Claim
 from organizations_schema import Custody, Duplicate
 from organizations import audit
@@ -205,19 +205,25 @@ def similar(rid: int, db: DB, user: Admin, duplicates: bool = True):
         ).all()
     )
     pg = vector_available(db)
-    pairs = [
+    ranked = [
+        (b, compare(db, r, b, pg))
+        for b in rows
+        if abs((b.day - r.day).days) <= user.org.window
+        and (min(rid, b.id), max(rid, b.id)) not in reviewed
+        and (duplicates or b.author != r.author)
+    ]
+    ranked.sort(key=lambda pair: (-pair[1]["score"], pair[0].id))
+    pairs = ranked[:10] if duplicates else decisions(ranked[:10])
+    return [
         dict(
             id=b.id,
             title=b.title,
             day=b.day,
             category=b.category,
-            **compare(db, r, b, pg),
+            **{k: v for k, v in result.items() if k != "checks"},
         )
-        for b in rows
-        if abs((b.day - r.day).days) <= user.org.window
-        and (min(rid, b.id), max(rid, b.id)) not in reviewed
+        for b, result in pairs
     ]
-    return sorted(pairs, key=lambda p: -p["score"])[:10]
 
 
 @router.post("/operations/{rid}/duplicates/{other}")

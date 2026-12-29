@@ -4,6 +4,21 @@ import { Link2, ArrowRight } from "lucide-react";
 import { api, message } from "./api";
 import { useParams } from "react-router-dom";
 
+export function MatchDecision({ result }) {
+  const labels = {
+    strong: "Strong candidate · Eligible for automatic alert",
+    uncertain: "Possible match · Manual review only",
+    incompatible: "Incompatible · No automatic alert",
+  };
+  if (!labels[result.decision]) return null;
+  return (
+    <div className="stack">
+      <strong>{labels[result.decision]}</strong>
+      <p>{result.decision_reason}</p>
+    </div>
+  );
+}
+
 export function Brand() {
   return (
     <div className="brand">

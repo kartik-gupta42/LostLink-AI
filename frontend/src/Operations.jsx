@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { api, message } from "./api";
-import { Submit } from "./common";
+import { Submit, MatchDecision } from "./common";
 
 function History({ record }) {
   return (
@@ -171,6 +171,7 @@ function Operation({ r, user, refresh }) {
                   <p>
                     {other.day} · {other.explanation.join(" · ")}
                   </p>
+                  {!review.duplicates && <MatchDecision result={other} />}
                   {review.duplicates && (
                     <div className="line">
                       <button value="merge">Merge</button>

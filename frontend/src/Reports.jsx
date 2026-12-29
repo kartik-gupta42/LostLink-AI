@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { api, message, visible } from "./api";
 import { Overview, Loading } from "./Overview";
-import { Submit, Modal } from "./common";
+import { Submit, Modal, MatchDecision } from "./common";
 
 import { Places } from "./Organizations";
 import { Voice } from "./Discovery";
@@ -410,7 +410,7 @@ export default function Reports({
           <div>
             <h3>Matches for {selected.title}</h3>
             <p>
-              Similarity scores help compare reports. Verify every suggestion.
+              Alert eligibility reflects the current ranking. It does not confirm delivery or ownership.
             </p>
           </div>
           <button
@@ -532,6 +532,7 @@ export default function Reports({
                         ? "MiniLM + CLIP"
                         : "MiniLM"}
                   </b>
+                  <MatchDecision result={r} />
                   {Object.entries(r.reasons).map(([key, val]) => (
                     <div className="row" key={key}>
                       {key}

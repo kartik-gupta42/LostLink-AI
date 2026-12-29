@@ -389,3 +389,54 @@ def test_reassigned_staff_claim_scope(isolated):
                       json=dict(status="accepted",note="West desk")).status_code == 404
     assert other.get("/api/claims").json() == []
     assert admin.get("/api/claims").json()[0]["status"] == "pending"
+
+
+def test_alert_grouping_and_repeat_submission(isolated):
+    first, second, owner = [account(name) for name in ("first", "second", "owner")]
+    for client in (first, second):
+        assert submit(client, "found").status_code == 201
+    lost = submit(owner, "lost").json()["id"]
+    assert submit(owner, "lost").status_code == 201
+    for client in (owner, first, second):
+        assert len(client.get("/api/notices").json()) == 1
+    for _ in range(2):
+        pairs = owner.get(f"/api/reports/{lost}/matches").json()
+        assert len(pairs) == 2
+        assert all(row["decision"] == "strong" for row in pairs)
+    assert len(owner.get("/api/notices").json()) == 1
+    assert len(owner.get("/api/reports?mine=true").json()) == 2
+
+
+def test_manual_review_is_scoped_and_never_approves(isolated):
+    platform, admin, other, owner = onboard(isolated)
+    finder = account("reviewfinder")
+    oid = admin.headers["X-Organization"]
+    assert admin.post(
+        "/api/members", json=dict(email="reviewfinder@campus.test", role="member")
+    ).is_success
+    assert finder.post(f"/api/organizations/{oid}/accept").is_success
+    finder.headers["X-Organization"] = oid
+    found = submit(finder, "found", brand="Oak").json()["id"]
+    lost = submit(owner, "lost", brand="Elm").json()["id"]
+    matches = owner.get(f"/api/reports/{lost}/matches").json()
+    assert matches[0]["id"] == found and matches[0]["decision"] == "uncertain"
+    assert matches[0]["manual_review_only"]
+    path = f"/api/operations/{lost}/similar?duplicates=false"
+    assert owner.get(path).status_code == 403
+    assert other.get(path).status_code == 404
+    reviewed = admin.get(path).json()[0]
+    assert reviewed["decision"] == "uncertain"
+    assert "Hidden zipper" not in str(reviewed)
+    assert "checks" not in reviewed
+    messages = admin.get("/api/notices").json()
+    assert sum("Manual review" in n["message"] for n in messages) == 1
+    assert "Hidden zipper" not in str(messages)
+    assert not owner.get("/api/notices").json()
+    assert not other.get("/api/notices").json()
+    assert admin.get("/api/claims").json() == []
+    private = submit(owner, "lost", "private").json()["id"]
+    assert admin.get("/api/notices").json() == messages
+    assert (
+        admin.get(f"/api/operations/{private}/similar?duplicates=false").status_code
+        == 404
+    )
