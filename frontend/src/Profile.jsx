@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Modal, Submit } from "./common";
+import { Modal, Submit, MailCode } from "./common";
 import { api } from "./api";
 
 export default function Profile({ user, refresh, close }) {
@@ -7,7 +7,11 @@ export default function Profile({ user, refresh, close }) {
   return (
     <Modal title="Account settings" close={close}>
       <div className="stack">
-        <p>{user.email}</p>
+        <p>{user.email} {user.verified ? "(verified)" : "(unverified)"}</p>
+        {!user.verified && <Submit action={async data=>{await api.post("/me/verify",data);setStatus("Email verified");refresh();}}>
+          <MailCode member purpose="verification" />
+          <button>Verify email</button>
+        </Submit>}
         <Submit
           action={async (d) => {
             await api.patch("/me", d);
@@ -57,6 +61,7 @@ export default function Profile({ user, refresh, close }) {
               required
             />
           </label>
+          {user.verified && <MailCode member purpose="password change" />}
           <button>Change password</button>
         </Submit>
         {status && <strong role="status">{status}</strong>}

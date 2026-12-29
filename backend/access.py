@@ -12,3 +12,12 @@ class LoginSession(AccessBase):
         Integer, ForeignKey(User.id, ondelete="CASCADE"), nullable=False, index=True
     )
     expires = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class MailCode(AccessBase):
+    __tablename__ = "mail_codes"
+    email = Column(String(254), primary_key=True)
+    purpose = Column(String(16), primary_key=True)
+    digest = Column(String(64), nullable=False)
+    expires = Column(DateTime(timezone=True), nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)

@@ -61,7 +61,31 @@ export function Submit({ action, children, className = "" }) {
     </form>
   );
 }
+export function MailCode({ purpose, member = false }) {
+  const [status, set] = useState("");
+  const [busy, wait] = useState(false);
+  return <>
+    <button type="button" className="soft" disabled={busy} onClick={async e=>{
+      const email=e.currentTarget.form.elements.email;
+      if (!member && !email.reportValidity()) return;
+      wait(true);
+      try {
+        if(member) await api.post("/me/code", null, {params:{purpose}});
+        else await api.post("/auth/code",{purpose,email:email.value});
+        set("Check your inbox. Codes expire in 10 minutes. Wait one minute before resending.");
+      } catch(err) {set(message(err));} finally {wait(false);}
+    }}>Request email code</button>
+    <p role="status">{status}</p>
+    <label>Eight-digit email code<input name="code" inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{8}" /></label>
+  </>;
+}
+
 export function Entry({ onAuth }) {
+  const [reset, resetMode] = useState(false);
+  const [required, requireCode] = useState(false);
+  const [feedback, feedbackText] = useState("");
+  useEffect(()=>{ if(!token) api.get("/auth/options").then(r=>requireCode(r.data.required)).catch(()=>feedbackText("Account settings unavailable. Try refreshing.")); },[]);
+
   const { token } = useParams();
   const [newUser, toggle] = useState(false),
     [done, set] = useState(false);
@@ -119,19 +143,21 @@ export function Entry({ onAuth }) {
             </>
           ) : (
             <>
-              <h2>{newUser ? "Create your account" : "Welcome back"}</h2>
+              {feedback && <p role="status">{feedback}</p>}
+              <h2>{reset ? "Reset your password" : newUser ? "Create your account" : "Welcome back"}</h2>
               <p>
-                {newUser
+                {reset ? "Use the email linked to your account. If email is unavailable, contact a local operator." : newUser
                   ? "Use your email to get started."
                   : "Sign in to your LostLink account."}
               </p>
               <Submit
-                key={String(newUser)}
-                action={async (d) =>
-                  onAuth(
-                    (await api.post(newUser ? "/register" : "/login", d)).data,
-                  )
-                }
+                key={String(newUser)+String(reset)}
+                action={async (d) => {
+                  if(reset){
+                    await api.post("/auth/reset",d);
+                    resetMode(false);feedbackText("If an account exists, sign in with the new password.");
+                  } else onAuth((await api.post(newUser ? "/register" : "/login", d)).data);
+                }}
               >
                 {newUser && (
                   <label>
@@ -156,7 +182,7 @@ export function Entry({ onAuth }) {
                   />
                 </label>
                 <label>
-                  Password
+                  {reset ? "New password" : "Password"}
                   <input
                     type="password"
                     name="password"
@@ -164,16 +190,18 @@ export function Entry({ onAuth }) {
                     maxLength={128}
                     required
                     placeholder="At least 10 characters"
-                    autoComplete={newUser ? "new-password" : "current-password"}
+                    autoComplete={reset || newUser ? "new-password" : "current-password"}
                   />
                 </label>
+                {(reset || (newUser && required)) && <MailCode purpose={reset ? "password reset" : "registration"} />}
                 <button>
-                  {newUser ? "Create account" : "Sign in"}{" "}
+                  {reset ? "Reset password" : newUser ? "Create account" : "Sign in"}{" "}
                   <ArrowRight size={17} />
                 </button>
               </Submit>
               <a href="/public">Browse public listings</a>
-              <button className="plain" onClick={() => toggle(!newUser)}>
+              {!newUser && <button className="plain" onClick={()=>resetMode(!reset)}>{reset?"Back to sign in":"Forgot password?"}</button>}
+              <button className="plain" onClick={() => {resetMode(false);toggle(!newUser);}}>
                 {newUser
                   ? "Already registered? Sign in"
                   : "New to LostLink? Create account"}

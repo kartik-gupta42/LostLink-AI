@@ -10,7 +10,7 @@ from argon2 import PasswordHasher
 from sqlalchemy import select, delete, func
 from db import Session
 from models import User, Notice
-from access import LoginSession
+from access import LoginSession, MailCode
 from organizations_schema import Audit, Member, Organization
 
 
@@ -27,6 +27,7 @@ def reset(db, email, password):
     if password != password.strip() or not 10 <= len(password) <= 128:
         raise ValueError("Use 10 to 128 characters without surrounding whitespace")
     user = account(db, email)
+    db.execute(delete(MailCode).where(MailCode.email == user.email))
     user.password = PasswordHasher().hash(password)
     db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
     db.add(
@@ -39,7 +40,7 @@ def reset(db, email, password):
     )
 
 
-def deliver(address):
+def deliver(address, subject="New LostLink notifications", body="Sign in to LostLink and open Notifications for updates."):
     host = os.getenv("SMTP_HOST", "").strip()
     sender = os.getenv("SMTP_FROM", "").strip()
     user, password = os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD")
@@ -53,8 +54,8 @@ def deliver(address):
     message = EmailMessage()
     message["From"] = sender
     message["To"] = address
-    message["Subject"] = "New LostLink notifications"
-    message.set_content("Sign in to LostLink and open Notifications for updates.")
+    message["Subject"] = subject
+    message.set_content(body)
     with smtplib.SMTP_SSL(
         host,
         int(raw),

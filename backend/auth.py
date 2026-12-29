@@ -1,5 +1,9 @@
 import os
 import secrets
+from typing import Literal
+import mailbox_codes as mail
+from fastapi import Request
+from access import MailCode
 from limits import throttle
 from access import LoginSession
 from datetime import datetime, timedelta, timezone
@@ -23,6 +27,7 @@ key = os.environ["JWT_SECRET"]
 if len(key) < 32:
     raise RuntimeError("Set a random JWT_SECRET of at least 32 characters")
 hasher = PasswordHasher()
+dummy_hash=hasher.hash(secrets.token_urlsafe(32))
 router = APIRouter()
 
 
@@ -36,6 +41,7 @@ class Login(BaseModel):
 
 
 class Registration(Login):
+    code: str | None = Field(None, pattern=r"^[0-9]{8}$")
     name: str = Field(min_length=2, max_length=60)
 
 
@@ -124,6 +130,7 @@ def profile(user: Identity):
         id=user.id,
         name=user.name,
         email=user.email,
+        verified=user.verified,
         home=user.home,
         platform=user.platform,
     )
@@ -159,10 +166,14 @@ def start(user, response, db):
 
 
 @router.post("/register", status_code=201)
-def register(data: Registration, db: DB, response: Response):
+def register(data: Registration, db: DB, response: Response, request: Request):
+    throttle.check(("register-client",request.client.host),30)
     throttle.check(("registration", data.email.lower()), 5)
+    if mail.required():
+        mail.consume(db,data.email.lower(),"registration",data.code)
     user = User(
         name=data.name.strip(),
+        verified=mail.required(),
         email=data.email.lower(),
         password=hasher.hash(data.password),
     )
@@ -174,17 +185,24 @@ def register(data: Registration, db: DB, response: Response):
         db.add(Member(org_id=user.home, user_id=user.id, role="member", accepted=True))
         return start(user, response, db)
     except IntegrityError:
-        raise HTTPException(409, "Email already registered")
+        db.rollback()
+        if mail.required():
+            mail.consume(db,data.email.lower(),"registration",data.code)
+            db.commit()
+        raise HTTPException(409, "Registration unavailable. Try signing in or recovering access.")
 
 
 @router.post("/login")
-def login(data: Login, db: DB, response: Response):
+def login(data: Login, db: DB, response: Response, request: Request):
+    throttle.check(("login-client",request.client.host),60)
     throttle.check(("login", data.email.lower()), 10)
     user = db.scalar(
         select(User).where(User.email == data.email.lower()).with_for_update()
     )
     try:
-        if user and hasher.verify(user.password, data.password):
+        if hasher.verify(user.password if user else dummy_hash, data.password) and user:
+            if mail.required() and not user.verified:
+                raise HTTPException(403, "Verify your mailbox using Forgot password before signing in.")
             return start(user, response, db)
     except VerifyMismatchError:
         pass
@@ -208,6 +226,7 @@ class Rename(Form):
 
 
 class PasswordChange(BaseModel):
+    code: str | None = Field(None,pattern=r"^[0-9]{8}$")
     current: str = Field(min_length=10, max_length=128)
     password: str = Field(min_length=10, max_length=128)
 
@@ -229,6 +248,10 @@ def change_password(data: PasswordChange, user: Identity, db: DB, response: Resp
         raise HTTPException(403, "Current password is incorrect")
     if data.current == data.password:
         raise HTTPException(422, "Choose a different password")
+    if mail.required() or user.verified:
+        mail.consume(db,user.email,"password change",data.code)
+        user.verified=True
+    db.execute(delete(MailCode).where(MailCode.email==user.email))
     user.password = hasher.hash(data.password)
     db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
     return start(user, response, db)
@@ -241,3 +264,61 @@ def revoke_all(user: Identity, db: DB, response: Response):
     db.commit()
     response.delete_cookie("session", path="/api")
     return {"ok": True}
+
+
+class Address(Form):
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254)
+
+
+class Challenge(Address):
+    purpose: Literal["registration","password reset"]
+
+
+class Confirmation(Form):
+    code: str = Field(pattern=r"^[0-9]{8}$")
+
+
+class Reset(Address, Confirmation):
+    password: str = Field(min_length=10,max_length=128)
+
+
+@router.get("/auth/options")
+def options():
+    return {"required":mail.required(),"mail":mail.configured()}
+
+
+@router.post("/auth/code")
+def public_code(data: Challenge, request: Request, db: DB):
+    # Use the same delivery path for known and unknown addresses.
+    mail.issue(db,data.email.lower(),data.purpose,request.client.host)
+    return {"ok":True}
+
+
+@router.post("/me/code")
+def member_code(purpose: Literal["verification","password change"], user: Identity, db: DB):
+    mail.issue(db,user.email,purpose,user.id)
+    return {"ok":True}
+
+
+@router.post("/me/verify")
+def verify_email(data: Confirmation,user: Identity,db: DB):
+    db.refresh(user,with_for_update=True)
+    mail.consume(db,user.email,"verification",data.code)
+    user.verified=True
+    db.commit()
+    return profile(user)
+
+
+@router.post("/auth/reset")
+def reset_password(data: Reset,db: DB):
+    email=data.email.lower()
+    throttle.check(("reset",email),8,900)
+    user=db.scalar(select(User).where(User.email==email).with_for_update())
+    mail.consume(db,email,"password reset",data.code)
+    if user:
+        user.password=hasher.hash(data.password)
+        user.verified=True
+        db.execute(delete(LoginSession).where(LoginSession.user_id==user.id))
+    db.execute(delete(MailCode).where(MailCode.email==email))
+    db.commit()
+    return {"ok":True}
