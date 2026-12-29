@@ -307,3 +307,26 @@ def test_validation_manifest(tmp_path):
     assert evaluate(rows)["queries_with_match"] == 14
     original = path.read_bytes()
     assert generate(tmp_path).read_bytes() == original
+
+
+def test_photo_limits_and_decoder_errors(monkeypatch):
+    from matching import clean_photo
+    from PIL import Image
+    from io import BytesIO
+
+    with pytest.raises(HTTPException) as error:
+        clean_photo(bytes(5 * 1024**2 + 1))
+    assert error.value.status_code == 413
+    data = BytesIO()
+    Image.new("1", (4001, 4000)).save(data, "PNG")
+    with pytest.raises(HTTPException) as error:
+        clean_photo(data.getvalue())
+    assert error.value.status_code == 422
+
+    def malformed(*args, **kwargs):
+        raise SyntaxError("decoder detail")
+    monkeypatch.setattr(Image, "open", malformed)
+    with pytest.raises(HTTPException) as error:
+        clean_photo(b"invalid")
+    assert error.value.status_code == 422
+    assert "decoder detail" not in error.value.detail

@@ -429,3 +429,15 @@ def test_report_write_budget(isolated, monkeypatch):
     result = client.post("/api/reports", data={"details":json.dumps(data)})
     assert result.status_code == 429 and result.headers["Retry-After"] == "60"
     assert client.get("/api/reports").json() == []
+
+
+def test_password_change_budget_and_origin(isolated):
+    client = account("rotation")
+    preflight = client.options("/api/me/password", headers={
+        "Origin":"https://external.invalid", "Access-Control-Request-Method":"POST"})
+    assert "access-control-allow-origin" not in preflight.headers
+    data = {"current":secrets.token_urlsafe(16), "password":secrets.token_urlsafe(16)}
+    for _ in range(5):
+        assert client.post("/api/me/password", json=data).status_code == 403
+    assert client.post("/api/me/password", json=data).status_code == 429
+    assert client.get("/api/me").status_code == 200
