@@ -132,3 +132,29 @@ The stress tests strip one field from all 64 records after input validation. Wit
 Of 103 false alerts, 95 shared category, 60 shared colour, 42 had identical generic descriptions, 84 had image scores of at least 90 and 70 had text scores of at least 70. These counts overlap. 68 shared a place and 45 were over a week apart. All five wrong first choices had matching locations and lower text similarity than the correct different-location item. For query 41, distractor 61 scored 81 against true report 42 at 79. Both had image score 99. The distractor was found nine days before loss. None of the five errors was a first-place tie. Nine false alerts tied the highest score including unmatched queries. No repeated title, description, date, location and category tuple was present. Brand was absent throughout, so brand changes had no evidence.
 
 The original semantic policy sent every qualifying top-five pair. The date penalty alone left 84 false pairs. Pair-level restrictions excluded 20 chronology conflicts, seven category conflicts and four weak-text pairs, leaving 53. Stronger alternatives suppressed another 38. Of the remaining 15, all shared category and 11 shared location. Alert precision rose from 28/131 to 28/43. Higher precision on this development fixture does not establish real-world accuracy. All positives here have reliable dates and categories. Test on held-out, consented reports with date mistakes, synonyms and real photos before generalizing.
+
+## Phase 3 validation on 29 December 2026
+
+The independent scenario manifest in backend/validation_fixture.py assigns identity before scoring. Reproduce from backend in PowerShell with the cached models available. Use a dedicated output folder under .local. The generator replaces only its generated scene files and manifest there.
+
+```powershell
+$env:MATCH_ENGINE = "semantic"
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+$env:OMP_NUM_THREADS = "2"
+.\.venv\Scripts\python.exe validation_fixture.py
+.\.venv\Scripts\python.exe evaluate.py ..\.local\phase3\scenarios\scenarios.jsonl --source synthetic
+```
+
+There are 18 losses, 18 finds, 14 true pairs, 310 negative pairs and 30 synthetic illustrations. The descriptions include paraphrases, sparse details, conflicting brands and colours, a reversed date, missing photos, different places and lookalikes. Objects include wallets, phones, a laptop, bags, keys, paperwork, clothing, accessories, books and audio devices. An initial exploratory run used finer category names. The final manifest maps phones and laptops to Electronics and paperwork to Other to match the UI. Item identities and the scoring pipeline stayed fixed. This is a small synthetic challenge set with shared drawings and templates. There are no real-world photographs or verified recovery outcomes.
+
+| Method | P@1 | P@5 | Recall@5 | MRR | Correct alerts | Incorrect alerts | FPR | Ranking ms/query |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| MiniLM | 78.57% | 20% | 100% | .8810 | 11 | 18 | 5.81% | 2.76 |
+| CLIP | 57.14% | 12.86% | 64.29% | .6071 | 9 | 66 | 21.29% | 2.77 |
+| Combined legacy | 78.57% | 20% | 100% | .8929 | 12 | 18 | 5.81% | 2.72 |
+| Combined current | 78.57% | 20% | 100% | .8929 | 7 | 11 | 3.55% | 2.78 |
+
+The existing CLI ranks only the 14 queries with eligible positives for P@k, recall and MRR. One positive per matched query caps P@5 at 20%. All 18 queries count for alerts. Both combined methods put 11 true pairs first and 14 in the first five. Ranking uses NumPy and excludes encoding and database work. The first report including model loading took 8.36 seconds. The remaining 35 averaged 75.79 ms.
+
+**Alert quality did not improve overall.** Static alert precision fell from 12/30 (40%) to 7/18 (38.89%). Alert recall fell from 12/14 (85.71%) to 7/14 (50%). The phone with the cracked camera, document folder and power bank missed the text threshold. The laptop had a reversed date. The earbud match lost to a competing candidate. The second smartphone and keys were below 55 in both runs. Input-order replay produced 7 correct and 9 incorrect alerts and reverse replay produced 7 and 11, compared with 12 and 18 in both legacy replays. No thresholds or weights were fitted to this set. Measure alert recall separately from ranked retrieval on a consented holdout before recommending automatic notifications at scale.

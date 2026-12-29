@@ -45,3 +45,7 @@ The current Windows preview runs cached MiniLM and CLIP. A later 20-test integra
 No consented evaluation dataset was supplied. Real SMTP delivery, live speech recognition, full assistive technology checks and sustained load remain open. Identity verification and retention policy are required before any real pilot. The system is suitable for a supervised local demonstration using fictional records.
 
 [Architecture](../ARCHITECTURE.md) | [Database design](../DATABASE_DESIGN.md) | [API](../API_DOCUMENTATION.md) | [Security](../SECURITY.md) | [Test evidence](../TESTING.md)
+
+## Phase 3 qualification
+
+See [the readiness audit](PHASE3_AUDIT.md) and [new synthetic results](EVALUATION.md). On 14 matched queries all true pairs were in the first five, but the current policy sent seven correct alerts versus twelve previously. Demonstrate the ranked list even when there is no notification. The original shapes benchmark cannot establish real-world alert quality.

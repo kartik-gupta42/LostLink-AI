@@ -123,3 +123,26 @@ python -m pytest -q test_matching.py test_workflow.py test_tenants.py
 
 The initial run passed 44 tests in 41.05 seconds using disposable test schemas. FastAPI TestClient covered genuine semantic report submissions, ranked retrieval, suppressed notifications, tied results, pgvector and NumPy agreement, missing images, rejection of omitted descriptions, claim safety, duplicate moderation and tenant consent. The evaluator separately checks unavailable descriptions after validation. See [Phase 2 measurements](docs/EVALUATION.md) for the unchanged fixture, arrival replays and ablations.
 After adding the cached-model alert regression, the matching suite alone passed 21 tests in 20.79 seconds, including both replay directions. These runs overlap.
+
+## Phase 3 acceptance, 29 December 2026
+
+See [the audit](docs/PHASE3_AUDIT.md), [security findings](SECURITY.md) and [independent scenarios](docs/EVALUATION.md). The final PostgreSQL run passed 53 tests in 55.99 seconds including the real migration, concurrency, load test and cached inference. Three focused SQLite checks also passed for branch reassignment, database outage and report throttling. These overlap the main suite. The corrected fixture creates places before reports to prevent a test foreign key binding to public.places.
+
+From backend, supply TEST_DATABASE_URL through the environment for a dedicated PostgreSQL test database with pgvector and schema creation privileges. Test fixtures create and remove their own schemas. Use a fresh temporary directory.
+
+```powershell
+if (!$env:TEST_DATABASE_URL) { throw "Set the test database URL first" }
+$env:TEST_MODELS = "1"
+$env:PGVECTOR = "auto"
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+$env:OMP_NUM_THREADS = "2"
+.\.venv\Scripts\python.exe -m pytest -q -s --tb=short --basetemp="../.local/qa-$([guid]::NewGuid())" test_matching.py test_workflow.py test_tenants.py test_upgrade.py load_check.py
+```
+
+The frontend production build passed and six Vitest tests passed. The existing checkout lacked the Vite npm command shim. Bundled config loading also received a parent directory permission error. The equivalent direct Node commands below ran from frontend with the installed dependencies and existing Vite configuration.
+
+```powershell
+node --input-type=module -e "import {build} from 'vite';import config from './vite.config.js';await build({...config,configFile:false})"
+node node_modules/vitest/vitest.mjs run --configLoader native
+```
