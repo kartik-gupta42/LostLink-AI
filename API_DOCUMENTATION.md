@@ -62,3 +62,7 @@ Use X-Organization with a numeric ID or workspace as a query parameter for media
 | GET /events?workspace={id} | Authenticated event stream with notice ID updates |
 
 Report details accept brand, colour, distinctive, contact (in-app or staff), place_id and visibility (organization, public or private). Public visibility requires permission. Guests cannot submit reports. A custody tag prevents report edits and withdrawal.
+
+## Notification decisions
+
+GET /api/reports/{rid}/matches and GET /api/operations/{rid}/similar?duplicates=false include decision (strong, uncertain or incompatible), decision_reason and manual_review_only for each suggested pair. Existing score, reasons, explanation and engine fields remain. manual_review_only is true when automatic delivery is suppressed. Neither flag confirms earlier delivery or claim eligibility. The administrator endpoint remains workspace scoped. Duplicates use their separate moderation workflow. Reading these endpoints does not enqueue notifications. See [decision rules](AI_MATCHING_DESIGN.md).

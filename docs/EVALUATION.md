@@ -158,3 +158,51 @@ There are 18 losses, 18 finds, 14 true pairs, 310 negative pairs and 30 syntheti
 The existing CLI ranks only the 14 queries with eligible positives for P@k, recall and MRR. One positive per matched query caps P@5 at 20%. All 18 queries count for alerts. Both combined methods put 11 true pairs first and 14 in the first five. Ranking uses NumPy and excludes encoding and database work. The first report including model loading took 8.36 seconds. The remaining 35 averaged 75.79 ms.
 
 **Alert quality did not improve overall.** Static alert precision fell from 12/30 (40%) to 7/18 (38.89%). Alert recall fell from 12/14 (85.71%) to 7/14 (50%). The phone with the cracked camera, document folder and power bank missed the text threshold. The laptop had a reversed date. The earbud match lost to a competing candidate. The second smartphone and keys were below 55 in both runs. Input-order replay produced 7 correct and 9 incorrect alerts and reverse replay produced 7 and 11, compared with 12 and 18 in both legacy replays. No thresholds or weights were fitted to this set. Measure alert recall separately from ranked retrieval on a consented holdout before recommending automatic notifications at scale.
+
+## Phase 4 | Notification calibration, 29 December 2026
+
+Before changes at ca2959b the stored Phase 3 manifest and illustrations matched a fresh generation byte for byte. Running the cached pretrained encoders reproduced 7 true alerts, 11 false alerts, 7 misses and all 14 positives within five. No labels, scores, weights or models were changed. The Phase 3 replay here includes its date penalty and previous text and dominance gates. The older combined_baseline field in evaluate.py denotes a different, earlier policy.
+
+From backend with the two models already installed, run
+
+```powershell
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+$env:OMP_NUM_THREADS = "2"
+.\.venv\Scripts\python.exe calibrate.py
+```
+
+Calibration uses the separate shapes-v1 fixture (28 positives and 996 negatives). The selection rule takes the smallest cutoff at or above the original 55 that keeps all 28 true alerts and stays within the previous 15 false alerts. At 45, 50, 55, 60 and 65 the new policy gave 28 true and 10 false alerts. At 70 and 75 it gave 28 true and 9 or 7 false alerts respectively. The selected default stays at 55 to avoid imposing a higher cutoff based on simple shapes. This is a conservative selection rule, not a claim of optimality.
+
+The evaluation below uses the unchanged 36 scenarios (14 positives, 310 negatives). These examples informed the rule design, so this is diagnostic reuse of a development set. Neither corpus is a blind holdout. Candidate labels never enter notification decisions. TP, FP and FN count candidate pairs before grouping per-recipient messages. No manual-review requests count as automatic alerts.
+
+| Policy or standard cutoff | TP | FP | FN | Alert precision | Alert recall | FPR | Decision microseconds/query |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Phase 3 | 7 | 11 | 7 | 38.89% | 50.00% | 3.55% | 6.06 |
+| 45 | 10 | 10 | 4 | 50.00% | 71.43% | 3.23% | 7.28 |
+| 50 | 10 | 10 | 4 | 50.00% | 71.43% | 3.23% | 6.76 |
+| **55** | **10** | **10** | **4** | **50.00%** | **71.43%** | **3.23%** | **6.55** |
+| 60 | 9 | 10 | 5 | 47.37% | 64.29% | 3.23% | 6.34 |
+| 65 | 8 | 8 | 6 | 50.00% | 57.14% | 2.58% | 6.90 |
+| 70 | 7 | 7 | 7 | 50.00% | 50.00% | 2.26% | 6.55 |
+| 75 | 5 | 6 | 9 | 45.45% | 35.71% | 1.94% | 5.98 |
+
+Every threshold uses the same ranked list. P@1 was 11/14 (78.57%), P@5 was 20%, Recall@5 was 100% and MRR was 0.8929 both before and after. Only queries with a positive enter ranking metrics. All queries enter alert counts. The single relevant item per matched query caps P@5 at 20%. On shapes-v1 P@1 was 85.71%, P@5 was 20%, Recall@5 was 100% and MRR was 0.9226.
+
+Decision times are means across 100 repeated passes over precomputed top-five windows using the same replay harness. They exclude model loading, ranking, SQL, writes, network and notification display. They cannot establish a meaningful speed difference. A separate loopback HTTP check measured 10 sequential submissions of distinct synthetic found reports with photos through the immediate owner inbox GET. Median was 147.54 ms and maximum was 162.11 ms. The eleventh identical submission left 10 owner notices. No polling delay or external delivery is included.
+
+### Every previously missed pair
+
+Scores are rounded component similarities out of 100. A dash means one or both photos were unavailable. All seven had compatible categories. The folder used Other, so it lacked a specific category signal.
+
+| Synthetic IDs | Item and rank | Total | Text | Image | Date | Place | Previous cause and current outcome |
+|---|---|---:|---:|---:|---:|---:|---|
+| 3/21 | Handset, 2 | 66 | 48 | 97 | 100 | 100 | Text below 55. Blue versus navy still needs review. |
+| 4/22 | Smartphone, 1 | 48 | 60 | - | 75 | 0 | Below 55 after missing photo and different locations. Brief finder description. Now eligible on category, text and dates. |
+| 5/23 | Laptop, 1 | 69 | 68 | 94 | 65 | 100 | Reported found three days before loss. The 0.85 penalty reduced 81 to 69. Review remains necessary. |
+| 7/25 | Keys, 1 | 51 | 62 | - | 87 | 0 | Missing photos and different places left the score below 55. Now eligible through text, category and dates. |
+| 8/26 | Folder, 1 | 60 | 38 | - | 87 | 100 | Brief description, no comparable photo and insufficient text. Still for review. |
+| 12/30 | Earbuds, 2 | 84 | 64 | 97 | 100 | 100 | Candidate 36 scored 86 with text 67 and equal date. Close alternatives with corroboration can now both qualify. |
+| 14/32 | Power bank, 1 | 76 | 46 | 97 | 87 | 100 | Text failed despite brand, place, date and image agreement. Now eligible. |
+
+Four prior misses recovered. One previously correct sweatshirt alert (9/27, score 72) moved to review because the brands conflict. This leaves four missed automatic alerts. Ten incorrect automatic pairs remain, half of the total. Validate on consented photographs, ambiguous dates, additional brands and multiple organizations before making real-world claims.

@@ -49,3 +49,7 @@ No consented evaluation dataset was supplied. Real SMTP delivery, live speech re
 ## Phase 3 qualification
 
 See [the readiness audit](PHASE3_AUDIT.md) and [new synthetic results](EVALUATION.md). On 14 matched queries all true pairs were in the first five, but the current policy sent seven correct alerts versus twelve previously. Demonstrate the ranked list even when there is no notification. The original shapes benchmark cannot establish real-world alert quality.
+
+## Phase 4 qualification
+
+The [Phase 4 notification replay](EVALUATION.md) supersedes the earlier alert counts. The previous seven correct and eleven incorrect automatic pairs became ten correct and ten incorrect on the same scenarios. The ranking and labels did not change. Four positive pairs still need manual review. These are synthetic diagnostic results. No real-world accuracy estimate is available.

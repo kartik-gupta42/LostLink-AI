@@ -146,3 +146,9 @@ The frontend production build passed and six Vitest tests passed. The existing c
 node --input-type=module -e "import {build} from 'vite';import config from './vite.config.js';await build({...config,configFile:false})"
 node node_modules/vitest/vitest.mjs run --configLoader native
 ```
+
+## Phase 4 notification acceptance, 29 December 2026
+
+With the same PostgreSQL and offline model environment described above, run test_matching.py, test_workflow.py and test_tenants.py. The final targeted run passed 58 tests in 53.13 seconds. Coverage includes cached model inference and pgvector, missing images and descriptions, repeated or generic text, chronological and category contradictions, image-only support, close alternatives, duplicate report retention, per-recipient grouping, review requests, private reports, tenant scope, consent and unchanged claim permissions. Run calibrate.py for the [threshold sweep](docs/EVALUATION.md).
+
+Vitest passed six tests. The production build passed. An isolated Chrome walkthrough used a real Vite preview, FastAPI and a separate PostgreSQL QA database. A synthetic reviewer received the review request and opened the candidate in Custody. The author saw strong, uncertain and incompatible labels, no private verification detail and one notice after an exact repeat. Checked at 390 and 1280 pixels without detected overflow or uncaught errors. A separate multipart submission and inbox check measured latency and duplicate handling. No application records or database migrations were used as test fixtures.
