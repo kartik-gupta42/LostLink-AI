@@ -1,5 +1,45 @@
 # Windows setup
 
+## Restart this prepared demo without upgrading the original database
+
+If the local PostgreSQL cluster is stopped after reboot, first check it from the repository root. Only run the start command when status reports that this cluster is stopped.
+
+```powershell
+$pg = 'C:\Program Files\PostgreSQL\18\bin\pg_ctl.exe'
+& $pg status -D .\.local\pg
+# Only if stopped
+& $pg start -D .\.local\pg -l .\.local\final\postgres.log -o '-p 55483 -h 127.0.0.1'
+```
+
+From the repository root, in the first PowerShell window run
+
+```powershell
+Set-Location backend
+$env:MATCH_ENGINE='semantic'
+$env:HF_HUB_OFFLINE='1'
+$env:HF_HUB_DISABLE_TELEMETRY='1'
+$env:OMP_NUM_THREADS='2'
+.\.venv\Scripts\python.exe demo.py serve
+```
+
+In a second window from the root run
+
+```powershell
+Set-Location frontend
+npm.cmd run build
+npm.cmd run preview
+```
+
+Open [health](http://localhost:5177/api/health) and [the application](http://localhost:5177/). Use [the prepared demonstration](docs/DEMO.md). The demo uses local PostgreSQL connection settings from backend/.env with the database name replaced. Its transient signing secret invalidates sessions on restart. SMTP is disabled. The semantic database must stay in semantic mode. Stop the prior server before launching another on the same port.
+
+For another machine, install the dependencies below, create a second, empty local PostgreSQL database with a unique name beginning ll_final_ and enable vector there. In a fresh checkout create .local/final and save only the new name in .local/final/dbname as ASCII. With the same backend environment as above run demo.py migrate then demo.py seed using the virtual environment interpreter. The seed command refuses populated databases or existing credential files. Use a local, query-free PostgreSQL URL pointing at a different database in backend/.env. Run scripts/setup-models.ps1 before semantic setup or use its -Offline switch with cached weights. Use npm.cmd ci with the committed lockfile.
+
+**Mail setup for the normal API.** Set SMTP_HOST, SMTP_PORT (implicit TLS, default 465), SMTP_FROM and the SMTP_USER and SMTP_PASSWORD pair in the ignored backend/.env. Set REQUIRE_EMAIL_VERIFICATION=true after verifying authorized delivery. Existing unverified accounts should use Forgot password to verify. Leave it false for offline demonstrations. If email is unavailable, reset cannot proceed. Verify local cache overrides MINILM_DIR and CLIP_DIR point to complete model directories. If semantic startup fails, repair the cache before serving that database. Use MATCH_ENGINE=local for a fresh lightweight installation.
+
+**Database safety.** The normal start-api.ps1 below migrates the configured database. Do not use it for the existing unmigrated database until an authorized upgrade and tested backup. For an isolated cluster ensure PostgreSQL is running on the configured port. On this machine the existing service used port 55483. A 502 or 500 from the preview during startup can indicate the API is still loading models.
+
+## Normal clean installation
+
 Use PowerShell, Python 3.12, Node.js 22.12 or later, npm and PostgreSQL 18. Keep the API and UI on loopback. Run commands from the repository root unless indicated.
 
 ## 1. Database

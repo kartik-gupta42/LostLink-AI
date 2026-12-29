@@ -1,5 +1,20 @@
 # Evaluate matching on labeled recovery data
 
+## Final local replay, 29 December 2026
+
+The unchanged synthetic Phase 3 manifest has 36 reports, 30 pictures, 14 labelled targets and 310 negative pairs. MiniLM produced 384 dimensions and CLIP 512. Ranking took a mean 3.11 ms per query on precomputed features. Precision@1 was 11/14, Precision@5 was 20%, Recall@5 was 100% and MRR was 0.8929.
+
+| Rule | TP | FP | FN | Alert precision | Alert recall | FPR |
+|---|---:|---:|---:|---:|---:|---:|
+| Phase 3 replay | 7 | 11 | 7 | 38.89% | 50% | 3.55% |
+| Current Phase 4 | 10 | 10 | 4 | 50% | 71.43% | 3.23% |
+
+No weight, threshold or label changed in this completion pass. The missed cases and remaining incorrect alerts below warrant independent field testing. No consented field data was available.
+
+Twelve warm trials per operation used synthetic inputs. Median times in milliseconds were 8.354 for MiniLM, 106.447 for CLIP, 0.425 for cleaning a 384×256 PNG, 0.178 for a scoped count query and 1.002 / 1.223 for bound pgvector self-comparisons at 384 / 512 dimensions. One warmup preceded each set. These are local operation timings.
+
+The public-search run used 64 reports, 16 warmups and 800 timed reads across eight workers. It took 5.08 s at 157.47 requests/s with zero errors. Median, p95 and p99 were 43.36, 95.88 and 208.04 ms. No production throughput estimate follows from this short run.
+
 Collect consented, anonymized lost and found reports. Keep the dataset outside the repository, or in the ignored .local directory. Remove private notes, identifiers, photo metadata and contact details. Assign a random item label to each physical object and a separate pseudonym to each reporter. Include visually similar distractors and queries with no match.
 
 Use UTF-8 JSON Lines, one object per line. The following fictional record illustrates the format. Supply both lost and found records for an actual run.

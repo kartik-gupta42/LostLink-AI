@@ -1,4 +1,15 @@
 # LostLink AI
+
+## Acceptance update · 29 December 2026
+
+[28-section report](REPORT.md) · [Viva questions](VIVA.md) · [Demonstration](DEMO.md) · [Installation](../LOCAL_SETUP.md) · [Test record](../TESTING.md) · [Evaluation](EVALUATION.md)
+
+The local demonstration now includes mailbox verification and recovery via configurable SMTP, grouped notices, workspace and platform suspension, complaint review, date cohorts, branch and organization summaries, report sorting and improved map failure handling. PostgreSQL passed 65 checks including live cached model inference and concurrent approvals. SQLite passed 58 with six skips. Vitest passed seven and the frontend built. The 14-target synthetic replay produced 10 correct and 10 incorrect alerts. The academic presentation is a separate editable artifact.
+
+Before submission, complete institutional placeholders and signatures, confirm email delivery and spoken Hindi and English input, and review the remaining security and accessibility checks. Keep synthetic login details out of submission archives. Earlier results below are historical.
+
+## Earlier submission notes
+
 ## Multi-organization lost property and recovery management
 
 **B.Tech CSE project | Kartik Gupta | 28 December 2026**

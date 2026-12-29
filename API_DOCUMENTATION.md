@@ -1,5 +1,25 @@
 # HTTP API
 
+## Additional API routes, revisions 004 and 005
+
+All paths below use the /api prefix. Include X-LostLink: 1 on writes and the selected X-Organization header on workspace requests. See the running [OpenAPI schema](http://127.0.0.1:8017/docs) for exact payload types.
+
+| Method and path | Use |
+|---|---|
+| GET /auth/options | Registration requirement and configured mail availability |
+| POST /auth/code | Email and purpose of registration or password reset |
+| POST /auth/reset | Email, eight-digit code and new password |
+| POST /me/code | Authenticated purpose query of verification or password change |
+| POST /me/verify | Consume a verification code |
+| GET /accounts · POST /accounts/{uid}/{state} | Platform account list and active or suspended status |
+| POST /members/{uid}/{state} | Workspace membership status |
+| POST /complaints/{rid}?reason=spam | Flag visible, open reports by another member |
+| GET /complaints | Workspace admin queue |
+| POST /complaints/{rid}/{uid}/{decision} | Mark reviewed or dismissed separately from report moderation |
+| GET /insights · GET /platform/insights | Inclusive start and end dates in ISO format, admin and platform scope respectively |
+
+The authenticated reports list accepts visibility of public, organization or private and sort of newest, oldest, day or title. Filters narrow the authorized result set. A verified password change also requires a code. Mail configuration failures return 503 and throttling returns 429.
+
 All paths below are relative to /api. Use the frontend proxy at http://localhost:5177/api. Use http://127.0.0.1:8017/openapi.json for generated request types. Send X-LostLink with value 1 on every write and retain the session cookie. Swagger's default interactive requests need this additional header.
 
 | Method and path | Permission | Payload or result |

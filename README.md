@@ -1,5 +1,11 @@
 # LostLink AI
 
+**29 December 2026 · Windows local build.** Start with [the isolated demo](LOCAL_SETUP.md), then follow [the four-role walkthrough](docs/DEMO.md). The standard API launcher upgrades its configured database. Use the demo launcher to preserve the original installation.
+
+[Academic report](docs/REPORT.md) · [Viva preparation](docs/VIVA.md) · [Acceptance record](docs/SUBMISSION.md) · [Benchmark](docs/EVALUATION.md)
+
+This revision adds optional mailbox verification and reset, account and membership suspension, complaint review, date-filtered summaries, visibility filters, sorting and read-history grouping. The local semantic benchmark produced ten correct and ten incorrect eligible alerts. Claims still require human verification.
+
 Lost and found for individuals, universities, transport hubs, offices, hotels and other venues. Each organization manages its own reports, locations and staff. A separate reviewer checks private evidence, reserves the item and records the physical handover.
 
 [Windows setup](LOCAL_SETUP.md) · [Demo walkthrough](docs/DEMO.md) · [Tests](TESTING.md) · [Project plan](PROJECT_PLAN.md)

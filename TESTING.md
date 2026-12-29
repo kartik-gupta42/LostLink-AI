@@ -1,5 +1,28 @@
 # Verification
 
+## Acceptance run on 29 December 2026
+
+| Environment | Result |
+|---|---|
+| PostgreSQL, isolated schemas, cached models and load check | 65 passed in 71.89 s |
+| Clean Python 3.12, SQLite, default discovery | 58 passed and 6 skipped in 42.14 s |
+| Vitest and Vite | 7 passed, production build passed |
+| Separate offline npm ci and build | 192 packages installed, build succeeded |
+
+The PostgreSQL run used TEST_MODELS=1, PGVECTOR=auto, HF_HUB_OFFLINE=1 and two OpenMP threads. In backend, set TEST_DATABASE_URL only for a disposable PostgreSQL database and run the following in the virtual environment.
+
+```powershell
+python -m pytest -q -s test_governance.py test_completion.py test_workflow.py test_tenants.py test_matching.py load_check.py test_upgrade.py
+```
+
+The measured run used a local-only Python socket guard and disabled external pytest plugins. Tests cover OTP purpose, replay, expiry, attempts, mock delivery failure, cross-tenant consent, membership suspension, private search, complaints, admin access, concurrent review, missing models, image limits, migration preservation and simulated database unavailability. SQLite skips PostgreSQL and model-dependent scenarios. The clean environment warned of a Starlette TestClient deprecation.
+
+Chrome exercised the live semantic API in an isolated workspace. Photo submissions returned 201, all four match signals reached 100 for identical synthetic inputs, and claim submission, custody acceptance, storage, transfer, QR decoding, approval, handover, inbox, passport sighting and admin summaries succeeded. Tested pages showed no horizontal overflow at 390 or 1280 pixels and no captured page exceptions. The live complaint appeared in the reviewer inbox after 1.434 s in one run. Marking it read and closing the complaint succeeded. Arrow and Enter pin selection, Escape dismissal and deliberately blocked map tiles worked.
+
+**Manual follow-up.** On localhost, allow the microphone with consent, choose English, dictate a fictional item and check the editable transcription. Repeat in Hindi, then stop mid-utterance, deny permission, type a correction and verify the submitted description. Chrome denial and typed fallback passed for both language selections. No successful microphone capture was observed. Check online tile rendering separately. Use NVDA to check focus order, form errors, chart alternatives and live announcements. Record browser version, contrast results and any exceptions.
+
+**Recovery drill.** Use pg_dump -Fc against the synthetic database, create another empty database and use pg_restore --exit-on-error without clean. Before browser writes, source and restore each had revision 005, four users, four memberships, four reports, three notices, zero claims and zero audit events. The original database remained at 003 with two users and no reports or claims.
+
 Run from backend with dependencies installed. SQLite is the default isolated test database. To use PostgreSQL, set TEST_DATABASE_URL to a dedicated test database URL first. The role must have permission to create disposable schemas. Tests create and remove randomly named schemas. Never point tests at a shared database.
 
 ```powershell

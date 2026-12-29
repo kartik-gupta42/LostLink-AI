@@ -1,5 +1,13 @@
 # Local demonstration boundaries
 
+## Local defensive review, 29 December 2026
+
+- **High impact controls.** Session resolution rejects suspended users. Global suspension revokes session records. Workspace suspension leaves other memberships intact. Admin-only complaint decisions require the current organization. Regression tests verify private reports and other tenants cannot be flagged. Competing approvals yield one success and one conflict.
+- **Authentication.** Password recovery and verification use purpose-bound HMAC digests, eight random digits, ten-minute expiry, five guesses and a one-minute resend interval. Per-address issuance is limited to four in 15 minutes. Password reset invalidates existing sessions. Tests caught a timezone conversion issue and verified the fix on PostgreSQL.
+- **Medium residual risks.** Offline registration reveals duplicate addresses through the success status. Invitation lookup also signals account existence to authorized managers. Require verified registration for a non-demo installation. Rate limits are process-local. QR URLs act as bearer capabilities. Do not log request bodies, access URLs, codes or private evidence. Keep backups and the generated synthetic logins out of shared folders and Git.
+- **Boundaries.** No permissive CORS middleware is enabled. Writes require X-LostLink and sessions use strict same-site cookies. Loopback HTTP lacks transport protection. The request limit is 6 MiB, the photo limit 5 MiB and decoded images are bounded. SQL filters use bound expressions and sorting uses a fixed allowlist. Keep ownership details out of reporter-written public text.
+- **Dependencies.** The candidate frontend dependency audit initially reported one high and three moderate findings. The updated lockfile audit reported zero. The clean Python environment passed pip check. Automatic review blocked the separate Python vulnerability scan after an unexpected Visual Studio telemetry target. A current Python advisory review remains outstanding. These checks are internal and limited to the tested configuration.
+
 Use synthetic records only. Registration accepts ordinary email addresses without mailbox verification. Check identity independently before inviting or promoting accounts. New signups share Individual users, including its open organization-visible descriptions and photos. Staff must independently verify a claimant and physical possession before recording pickup. Never include credentials or government identifiers in proof.
 
 - Argon2 hashes passwords. JWTs expire after four hours and use a required server-side signing secret. Roles are loaded from the database. The local CLI bootstraps platform access. Owners and platform administrators grant organization roles.

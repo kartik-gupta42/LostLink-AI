@@ -1,5 +1,9 @@
 # PostgreSQL schema
 
+## Additive revisions
+
+004 adds users.verified and mail_codes keyed by email and purpose with a digest, expiry and attempt count. 005 adds users.suspended and memberships.suspended with false defaults and complaints keyed by report_id and author with an indexed org_id. The service enforces complaint scope. Historical migrations remain unchanged. Restore an earlier backup into a separate database to investigate rollback. No downgrade that drops these records is provided.
+
 Revision 001 creates five tables using the frozen definitions in backend/schema_v1.py. Keep that snapshot stable when writing later migrations.
 
 | Table | Main fields | Relationships |

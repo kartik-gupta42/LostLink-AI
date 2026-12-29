@@ -1,4 +1,20 @@
-# Three-account walkthrough
+# LostLink demonstration
+
+## Prepared Windows demonstration
+
+The dedicated database name is in .local/final/dbname. The four generated logins are in .local/final/credentials.json. Keep both files local and avoid screen-sharing passwords. No real mailboxes are involved. Restart with [the demo commands](../LOCAL_SETUP.md). Use different browser profiles for simultaneous users.
+
+1. Sign in as **student**. Open My reports and View matches on the open hiking backpack. The application returned #2 strong (100), #3 uncertain (82, conflicting brand), #4 incompatible (33, bicycle keys). Match scores do not confirm ownership.
+2. On #2 choose Claim item, link lost report #1 and enter the fictional identifying clue “Silver star inside the lining”. Submit privately.
+3. Sign in as **desk**. In Custody find #2, accept it, record storage and transfer, and inspect its custody QR. Open the QR on the serving PC to review the custody record.
+4. In Review desk compare the private clue, check the claimant independently and approve with a pickup note. Only after simulated collection record handover. Verify the receipt, Notifications and recovered status.
+5. Under Organizations inspect complaints, audit history and Recovery by date. Select Calculate results. Earlier synthetic browser QA already contributed a completed wallet return. Record the starting totals before this exercise.
+6. As **student**, create a QR passport under QR passports. Open its finder page in a private window, submit a staffed location and check the owner’s inbox. Revoke the link after use.
+7. As **finder**, explore results and flag an open report for moderation. The desk can review or dismiss a flag. As **platform**, open Platform, inspect account controls and calculate organization totals. Avoid suspending a presenter mid-demo.
+
+The demonstration writes durable records. For a repeat with pristine fixtures, provision a separate empty demo database and a fresh local credential destination. Never reset the original database.
+
+## Alternative walkthrough
 
 1. Register an owner, finder and independent reviewer using separate browser profiles or sign out between steps. Promote the reviewer as described in LOCAL_SETUP.md.
 2. As owner report a lost black wallet near the library. Add a private identifying feature and an optional photo. Use fictional data.

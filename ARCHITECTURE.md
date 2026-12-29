@@ -1,5 +1,11 @@
 # Architecture
 
+## Access and recovery extensions
+
+Session validation checks the global account first. Workspace resolution then verifies the organization, accepted membership, suspension status and applicable staff assignment. Administration uses separate platform and workspace dependencies. The governance module calculates report cohorts and summarizes notice traffic without returning ownership evidence. The UI groups authorized notices by read status. EventSource invalidations refresh data, with a visible-tab 30-second polling fallback.
+
+The demo launcher uses a dedicated local database, fresh signing key, disabled SMTP and a loopback-only Python socket guard. See [the academic report](docs/REPORT.md) for architecture, ER, use-case and data-flow diagrams.
+
 The React Router single-page app uses a Vite same-origin proxy for /api. Axios sends a client header for writes. The UI refreshes session data and notices every 30 seconds and after mutations. Leaflet loads map tiles on demand. Recharts renders administrator counts.
 
 FastAPI mounts seven routers. auth.py checks the JWT against the session table and reads the current role from PostgreSQL. reports.py validates multipart reports and calls matching.py. claims.py owns decisions and analytics. passports.py generates QR PNGs and accepts anonymous drop-off messages.
