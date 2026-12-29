@@ -59,3 +59,12 @@ export function watchNotices(org, refresh, env = window) {
     doc.removeEventListener("visibilitychange", sync);
   };
 }
+
+
+// Preserve server order within each section, including repeated custody events.
+export function noticeGroups(notices) {
+  return [
+    ["Unread", notices.filter(n => !n.seen)],
+    ["Read history", notices.filter(n => n.seen)],
+  ].filter(([,rows]) => rows.length);
+}

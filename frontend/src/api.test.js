@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { visible, message } from "./api";
+import { visible, noticeGroups, message } from "./api";
 const a = {
   kind: "lost",
   status: "open",
@@ -62,4 +62,10 @@ scenario("hidden tabs release notice connections and refresh on return", () => {
   doc.dispatchEvent(new Event("visibilitychange"));
   expect(close).toHaveBeenCalledTimes(2);
   expect(env.setInterval).toHaveBeenCalledTimes(2);
+});
+
+it("keeps newest-first history within read and unread groups", () => {
+  const data = [{id:3,seen:false},{id:2,seen:true},{id:1,seen:false}];
+  expect(noticeGroups(data)).toEqual([["Unread",[data[0],data[2]]],["Read history",[data[1]]]]);
+  expect(noticeGroups([])).toEqual([]);
 });

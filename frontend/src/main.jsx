@@ -36,7 +36,7 @@ const Desk = React.lazy(() =>
 const Passports = React.lazy(() =>
   import("./Desk").then((m) => ({ default: m.Passports })),
 );
-import { api, message, watchNotices } from "./api";
+import { api, message, noticeGroups, watchNotices } from "./api";
 import "./style.css";
 
 function Home() {
@@ -339,12 +339,18 @@ function Home() {
               </button>
             )}
             {data.notices.length === 0 && <p>No updates yet.</p>}
-            {data.notices.map((n) => (
+            <p role="status">{unread} unread notifications</p>
+            {noticeGroups(data.notices).map(([label,rows]) => (
+              <section key={label} aria-label={label} className="stack">
+              <h2>{label} ({rows.length})</h2>
+              {rows.map((n) => (
               <div key={n.id} className="panel">
                 {!n.seen && <strong>New · </strong>}
                 {n.message}
                 <p>{new Date(n.created).toLocaleString()}</p>
               </div>
+              ))}
+              </section>
             ))}
           </>
         )}
